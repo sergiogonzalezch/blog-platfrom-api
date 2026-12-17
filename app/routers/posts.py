@@ -1,11 +1,15 @@
-# piezas de FastAPI: router, Depends, errores HTTP y códigos de status
+# piezas de FastAPI y la sesión async
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# sesión, filtros, paginación, repositories y schemas
+# sesión y las dependencies nuevas de auth
 from app.core.database import get_db
+from app.dependencies.auth import get_current_active_user, get_optional_user, require_role
+# filtros y paginación de la cápsula 04
 from app.dependencies.filters import PostFilterParams
 from app.dependencies.pagination import PaginationParams
+# modelo, repositories y schemas
+from app.models.user import User
 from app.repositories.post_repository import PostRepository
 from app.repositories.tag_repository import TagRepository
 from app.schemas.post import PostCreate, PostListResponse, PostResponse, PostStatus, PostUpdate
@@ -51,7 +55,16 @@ def _build_post_list_item(post) -> dict:
     }
 
 
-# GET /posts: listado con paginación y filtros
+# un borrador solo lo ven su autor y los admin
+def _can_see_draft(post, user) -> bool:
+    # anónimo: nunca
+    if user is None:
+        return False
+    # el autor o un admin: sí
+    return post.author_id == user.id or user.role == "admin"
+
+
+# GET /posts: público, igual que en la cápsula 04
 @router.get("", response_model=list[PostListResponse])
 async def list_posts(
     pagination: PaginationParams = Depends(),  # ?skip y ?limit
@@ -74,28 +87,37 @@ async def list_posts(
     return [_build_post_list_item(p) for p in posts]
 
 
-# GET /posts/{post_id}: el detalle completo
+# GET /posts/{post_id}: público si está publicado; un borrador solo para su autor o un admin
 @router.get("/{post_id}", response_model=PostResponse)
-async def get_post(post_id: int, db: AsyncSession = Depends(get_db)):
+async def get_post(
+    post_id: int,
+    current_user: User | None = Depends(get_optional_user),  # None si llega sin token
+    db: AsyncSession = Depends(get_db),
+):
     # busca el post con sus relaciones
     repo = PostRepository(db)
     post = await repo.get_by_id(post_id)
-
-    # 404 si no existe o si es borrador: sin auth todavía, un borrador no se muestra a nadie
-    if not post or post.status != PostStatus.PUBLISHED:
+    # 404 si no existe
+    if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
         )
-
+    # borrador ajeno o anónimo: 404 (ni siquiera confirma que existe)
+    if post.status != PostStatus.PUBLISHED and not _can_see_draft(post, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Post not found",
+        )
     # lo convierte al formato completo
     return _build_post_response(post)
 
 
-# POST /posts: crea un post
+# POST /posts: solo admin o editor
 @router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
 async def create_post(
     body: PostCreate,
+    current_user: User = Depends(require_role("admin", "editor")),  # user recibe 403 antes de entrar a la función
     db: AsyncSession = Depends(get_db),
 ):
     # carga los tags pedidos en una sola query
@@ -111,13 +133,13 @@ async def create_post(
             detail=f"Tags not found: {missing}",
         )
 
-    # crea el post con sus tags
+    # crea el post; el autor sale del token, no del body
     post_repo = PostRepository(db)
     post = await post_repo.create(
         title=body.title,
         content=body.content,
-        status=body.status.value,  # .value: el texto del enum ("draft" o "published")
-        author_id=body.author_id,
+        status=body.status.value,  # .value: el texto del enum
+        author_id=current_user.id,  # el id del usuario autenticado
         category_id=body.category_id,
         tags=tags,
     )
@@ -125,22 +147,29 @@ async def create_post(
     return _build_post_response(post)
 
 
-# PUT /posts/{post_id}: edición parcial
+# PUT /posts/{post_id}: dueño o admin
 @router.put("/{post_id}", response_model=PostResponse)
 async def update_post(
     post_id: int,
     body: PostUpdate,
+    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra; el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
 ):
     # el post tiene que existir
     post_repo = PostRepository(db)
     post = await post_repo.get_by_id(post_id)
-
     # 404 si no existe
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
+        )
+
+    # ownership: si no es tuyo y no eres admin, 403
+    if post.author_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only edit your own posts",
         )
 
     # exclude_unset: solo los campos que el cliente mandó
@@ -180,18 +209,28 @@ async def update_post(
     return _build_post_response(updated)
 
 
-# DELETE /posts/{post_id}: 204 sin cuerpo
+# DELETE /posts/{post_id}: dueño o admin
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_post(post_id: int, db: AsyncSession = Depends(get_db)):
+async def delete_post(
+    post_id: int,
+    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra; el dueño se revisa adentro
+    db: AsyncSession = Depends(get_db),
+):
     # el post tiene que existir
     post_repo = PostRepository(db)
     post = await post_repo.get_by_id(post_id)
-
     # 404 si no existe
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
+        )
+
+    # la misma regla de ownership que en PUT
+    if post.author_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only delete your own posts",
         )
 
     # lo borra; los comentarios caen por el cascade

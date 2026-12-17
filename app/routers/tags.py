@@ -1,9 +1,12 @@
-# piezas de FastAPI: router, Depends, errores HTTP y códigos de status
+# piezas de FastAPI y la sesión async
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# la sesión por request, el repository y los schemas
+# sesión, la factory de roles y el modelo
 from app.core.database import get_db
+from app.dependencies.auth import require_role
+from app.models.user import User
+# repository y schemas de tags
 from app.repositories.tag_repository import TagRepository
 from app.schemas.tag import TagCreate, TagResponse
 
@@ -11,7 +14,7 @@ from app.schemas.tag import TagCreate, TagResponse
 router = APIRouter(prefix="/tags", tags=["Tags"])
 
 
-# GET /tags: lista pública
+# GET /tags: sigue público
 @router.get("", response_model=list[TagResponse])
 async def list_tags(db: AsyncSession = Depends(get_db)):
     # el repository recibe la sesión del request
@@ -21,12 +24,14 @@ async def list_tags(db: AsyncSession = Depends(get_db)):
     return tags
 
 
-# POST /tags: 201 si se crea
+# POST /tags: admin o editor
 @router.post("", response_model=TagResponse, status_code=status.HTTP_201_CREATED)
 async def create_tag(
-    body: TagCreate,  # el body se valida con TagCreate
+    body: TagCreate,
+    current_user: User = Depends(require_role("admin", "editor")),  # user recibe 403
     db: AsyncSession = Depends(get_db),
 ):
+    # el repository recibe la sesión del request
     repo = TagRepository(db)
 
     # nombre repetido: 409

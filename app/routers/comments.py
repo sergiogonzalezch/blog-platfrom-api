@@ -1,10 +1,13 @@
-# piezas de FastAPI: router, Depends, errores HTTP y códigos de status
+# piezas de FastAPI y la sesión async
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# sesión, paginación, los dos repositories y los schemas
+# sesión, dependency de usuario activo y paginación
 from app.core.database import get_db
+from app.dependencies.auth import get_current_active_user
 from app.dependencies.pagination import PaginationParams
+# modelo, repositories y schemas
+from app.models.user import User
 from app.repositories.comment_repository import CommentRepository
 from app.repositories.post_repository import PostRepository
 from app.schemas.comment import CommentCreate, CommentResponse, CommentUpdate
@@ -28,11 +31,11 @@ def _build_comment_response(comment) -> dict:
     }
 
 
-# GET /posts/{post_id}/comments: lista paginada
+# GET /posts/{post_id}/comments: público
 @router.get("", response_model=list[CommentResponse])
 async def list_comments(
     post_id: int,
-    pagination: PaginationParams = Depends(),  # Depends() sin argumento usa la clase de la anotación
+    pagination: PaginationParams = Depends(),  # ?skip y ?limit
     db: AsyncSession = Depends(get_db),  # la sesión del request
 ):
     # primero confirma que el post existe
@@ -56,11 +59,12 @@ async def list_comments(
     return [_build_comment_response(c) for c in comments]
 
 
-# POST /posts/{post_id}/comments: crea un comentario
+# POST /posts/{post_id}/comments: cualquier usuario autenticado
 @router.post("", response_model=CommentResponse, status_code=status.HTTP_201_CREATED)
 async def create_comment(
     post_id: int,
     body: CommentCreate,
+    current_user: User = Depends(get_current_active_user),  # sin token, 401
     db: AsyncSession = Depends(get_db),
 ):
     # el post tiene que existir
@@ -73,24 +77,24 @@ async def create_comment(
             detail="Post not found",
         )
 
+    # el autor ahora sale del token, no de un valor fijo
     comment_repo = CommentRepository(db)
-    # user_id hardcoded por ahora: en cápsula 05 viene del JWT
-    # crea el comentario con el autor fijo
     comment = await comment_repo.create(
         content=body.content,
         post_id=post_id,
-        user_id=1,  # el usuario 1 del seed (admin)
+        user_id=current_user.id,  # el id del usuario autenticado
     )
     # lo devuelve con author_name
     return _build_comment_response(comment)
 
 
-# PUT /posts/{post_id}/comments/{comment_id}: edita el texto
+# PUT: dueño del comentario o admin
 @router.put("/{comment_id}", response_model=CommentResponse)
 async def update_comment(
     post_id: int,
     comment_id: int,
     body: CommentUpdate,
+    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra; el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
 ):
     # busca el comentario por id
@@ -104,16 +108,24 @@ async def update_comment(
             detail="Comment not found",
         )
 
+    # ownership: si no es tuyo y no eres admin, 403
+    if comment.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only edit your own comments",
+        )
+
     # guarda el texto nuevo y lo devuelve
     updated = await comment_repo.update(comment, content=body.content)
     return _build_comment_response(updated)
 
 
-# DELETE: 204 sin cuerpo
+# DELETE: dueño del comentario o admin
 @router.delete("/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_comment(
     post_id: int,
     comment_id: int,
+    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra
     db: AsyncSession = Depends(get_db),
 ):
     # busca el comentario por id
@@ -125,6 +137,13 @@ async def delete_comment(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",
+        )
+
+    # la misma regla de ownership
+    if comment.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only delete your own comments",
         )
 
     # lo borra; FastAPI responde 204

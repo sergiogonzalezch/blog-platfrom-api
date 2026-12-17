@@ -1,7 +1,8 @@
-# reúne los schemas para importarlos desde app.schemas
+# los dos schemas nuevos de auth
+from app.schemas.auth import RefreshRequest, TokenResponse
+# los schemas de la cápsula 04
 from app.schemas.category import CategoryCreate, CategoryResponse
 from app.schemas.comment import CommentCreate, CommentResponse, CommentUpdate
-# los cinco schemas de posts (y su enum)
 from app.schemas.post import (
     PostCreate,
     PostListResponse,

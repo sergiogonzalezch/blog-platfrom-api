@@ -1,9 +1,12 @@
-# piezas de FastAPI: router, Depends, errores HTTP y códigos de status
+# piezas de FastAPI y la sesión async
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# la sesión por request, el repository y los schemas
+# sesión, la factory de roles y el modelo
 from app.core.database import get_db
+from app.dependencies.auth import require_role
+from app.models.user import User
+# repository y schemas de categorías
 from app.repositories.category_repository import CategoryRepository
 from app.schemas.category import CategoryCreate, CategoryResponse
 
@@ -11,7 +14,7 @@ from app.schemas.category import CategoryCreate, CategoryResponse
 router = APIRouter(prefix="/categories", tags=["Categories"])
 
 
-# GET /categories: lista pública
+# GET /categories: sigue público
 @router.get("", response_model=list[CategoryResponse])
 async def list_categories(db: AsyncSession = Depends(get_db)):
     # el repository recibe la sesión del request
@@ -21,15 +24,17 @@ async def list_categories(db: AsyncSession = Depends(get_db)):
     return categories
 
 
-# POST /categories: 201 si se crea
+# POST /categories: solo admin
 @router.post("", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
 async def create_category(
-    body: CategoryCreate,  # el body se valida con CategoryCreate
+    body: CategoryCreate,
+    current_user: User = Depends(require_role("admin")),  # editor y user reciben 403
     db: AsyncSession = Depends(get_db),
 ):
+    # el repository recibe la sesión del request
     repo = CategoryRepository(db)
 
-    # nombre repetido: 409 en vez de un error de integridad de la base
+    # nombre repetido: 409
     existing = await repo.get_by_name(body.name)
     if existing:
         raise HTTPException(

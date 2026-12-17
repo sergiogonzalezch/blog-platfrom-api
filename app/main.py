@@ -14,8 +14,8 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.database import engine
 from app.core.redis import init_redis, close_redis, get_redis
-# los cuatro routers de esta cápsula
-from app.routers import categories, comments, posts, tags
+# los seis routers: auth y users son nuevos
+from app.routers import auth, categories, comments, posts, tags, users
 
 
 # todo lo que va antes del yield corre al arrancar; lo de después, al apagar
@@ -61,7 +61,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# registra cada router: sus endpoints aparecen en la app y en Swagger
+# auth y users primero: así aparecen arriba en Swagger
+app.include_router(auth.router)
+app.include_router(users.router)
+# los cuatro de la cápsula 04
 app.include_router(posts.router)
 app.include_router(comments.router)
 app.include_router(tags.router)

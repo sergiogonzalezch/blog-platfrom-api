@@ -1,0 +1,70 @@
+# router y Depends; el formulario OAuth2 de usuario y password
+from fastapi import APIRouter, Depends, status
+from fastapi.security import OAuth2PasswordRequestForm
+# la sesión async
+from sqlalchemy.ext.asyncio import AsyncSession
+
+# sesión, dependency de usuario activo y el modelo
+from app.core.database import get_db
+from app.dependencies.auth import get_current_active_user
+from app.models.user import User
+# schemas de tokens y de usuario; el service con la lógica
+from app.schemas.auth import RefreshRequest, TokenResponse
+from app.schemas.user import UserCreate, UserResponse
+from app.services.auth_service import AuthService
+
+# todas las rutas de este archivo empiezan con /auth
+router = APIRouter(prefix="/auth", tags=["Auth"])
+
+
+# POST /auth/register: 201 con el usuario (sin el hash)
+@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+async def register(
+    user_data: UserCreate,  # el body se valida con UserCreate
+    db: AsyncSession = Depends(get_db),
+):
+    # el service hace las validaciones y el hash
+    service = AuthService(db)
+    user = await service.register(user_data)
+    return user  # UserResponse filtra lo que se muestra
+
+
+# POST /auth/token: el login estándar de OAuth2 (lo usa el botón Authorize de Swagger)
+@router.post("/token", response_model=TokenResponse)
+async def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),  # llega como formulario (username y password), no como JSON
+    db: AsyncSession = Depends(get_db),
+):
+    # OAuth2 llama username al campo; aquí lleva el email
+    service = AuthService(db)
+    tokens = await service.login(
+        email=form_data.username,
+        password=form_data.password,  # el password en texto plano, solo para verificarlo
+    )
+    # access_token, refresh_token y token_type
+    return tokens
+
+
+# POST /auth/refresh: cambia un refresh token por un par nuevo
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh_token(
+    body: RefreshRequest,  # {"refresh_token": "..."}
+    db: AsyncSession = Depends(get_db),
+):
+    # el service revoca el viejo y emite el nuevo
+    service = AuthService(db)
+    tokens = await service.refresh(body.refresh_token)
+    return tokens
+
+
+# POST /auth/logout: requiere estar logueado
+@router.post("/logout", status_code=status.HTTP_200_OK)
+async def logout(
+    body: RefreshRequest,  # el refresh token a revocar
+    current_user: User = Depends(get_current_active_user),  # sin access token válido, 401
+    db: AsyncSession = Depends(get_db),
+):
+    # revoca el refresh y confirma
+    service = AuthService(db)
+    await service.logout(body.refresh_token)
+    return {"message": "Logged out successfully"}

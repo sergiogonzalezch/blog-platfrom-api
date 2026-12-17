@@ -11,14 +11,13 @@ class PostStatus(str, Enum):
     PUBLISHED = "published"
 
 
-# crear un post: lo que manda el cliente
+# crear un post: el author_id ya no viene en el body
 class PostCreate(BaseModel):
     title: str = Field(min_length=3, max_length=200)  # título entre 3 y 200 caracteres
     content: str = Field(min_length=10)  # contenido de al menos 10 caracteres
     status: PostStatus = PostStatus.DRAFT  # si no lo manda, nace como borrador
-    category_id: int | None = None  # categoría opcional
-    tag_ids: list[int] = Field(default_factory=list)  # lista vacía por default; default_factory crea una lista nueva en cada request
-    author_id: int = Field(gt=0)  # temporal: en la cápsula 05 sale del JWT
+    category_id: int | None = None
+    tag_ids: list[int] = Field(default_factory=list)  # lista vacía por default
 
 
 # editar: todo opcional; solo cambia lo que el cliente manda
