@@ -17,9 +17,11 @@ from sqlalchemy import text
 # settings, el engine de PostgreSQL y las funciones del cliente Redis
 from app.core.config import settings
 from app.core.database import engine
-from app.core.redis import init_redis, close_redis, get_redis
-# los siete routers: ws es el nuevo (WebSocket + stats)
-from app.routers import auth, categories, comments, posts, tags, users, ws
+from app.core.redis import init_redis, close_redis
+# el middleware de rate limiting (usa Redis)
+from app.middleware.rate_limiter import RateLimitMiddleware
+# los routers: health es el nuevo (reemplaza el /health de la cápsula 02)
+from app.routers import auth, categories, comments, health, posts, tags, users, ws
 
 # muestra los logger.info de tus módulos (sin esto, solo se ven los logs de uvicorn)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
@@ -68,6 +70,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# registra el middleware: corre en cada request HTTP
+app.add_middleware(RateLimitMiddleware)
+
 # auth y users primero: así aparecen arriba en Swagger
 app.include_router(auth.router)
 app.include_router(users.router)
@@ -78,39 +83,8 @@ app.include_router(tags.router)
 app.include_router(categories.router)
 # el WebSocket de notificaciones y GET /ws/stats
 app.include_router(ws.router)
+# GET /health: 200 healthy o 503 degraded
+app.include_router(health.router)
 
 # /static/ws_test.html: el cliente de prueba, servido desde el mismo origen que la API
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
-
-
-# endpoint público de salud, agrupado en Swagger bajo "Health"
-@app.get("/health", tags=["Health"])
-async def health_check():
-    """Verifica el estado de la base de datos y Redis."""
-    # arranca optimista: cada chequeo que falle lo cambia a unhealthy
-    health = {"status": "healthy", "database": "unknown", "redis": "unknown"}
-
-    # Revisa la base de datos
-    try:
-        # abre una conexión y ejecuta SELECT 1
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        health["database"] = "connected"
-    # guarda el error como texto en vez de romper el endpoint
-    except Exception as e:
-        health["status"] = "unhealthy"
-        health["database"] = f"error: {str(e)}"
-
-    # Revisa Redis
-    try:
-        # pide el cliente global y le manda un PING
-        redis = await get_redis()
-        await redis.ping()
-        health["redis"] = "connected"
-    # igual que con la DB: registra el error y sigue
-    except Exception as e:
-        health["status"] = "unhealthy"
-        health["redis"] = f"error: {str(e)}"
-
-    # FastAPI convierte el dict en JSON
-    return health

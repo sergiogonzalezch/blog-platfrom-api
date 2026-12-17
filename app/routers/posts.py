@@ -1,6 +1,15 @@
+# json para leer lo que viene del cache
+import json
+
 # piezas de FastAPI y la sesión async
 from fastapi import APIRouter, Depends, HTTPException, status
+# Redis para el tipo de la dependency
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
+
+# los helpers con fallback y la dependency de Redis
+from app.core.cache import cache_delete, cache_delete_pattern, cache_get, cache_set
+from app.core.redis import get_redis
 
 # sesión y las dependencies nuevas de auth
 from app.core.database import get_db
@@ -16,6 +25,10 @@ from app.schemas.post import PostCreate, PostListResponse, PostResponse, PostSta
 
 # todas las rutas de este archivo empiezan con /posts
 router = APIRouter(prefix="/posts", tags=["Posts"])
+
+# vida de cada tipo de cache, en segundos
+POST_CACHE_TTL = 300      # 5 minutos
+POST_LIST_CACHE_TTL = 120  # 2 minutos
 
 
 # convierte un Post en el dict de PostResponse
@@ -64,16 +77,30 @@ def _can_see_draft(post, user) -> bool:
     return post.author_id == user.id or user.role == "admin"
 
 
-# GET /posts: público, igual que en la cápsula 04
+# GET /posts: público, con cache por combinación de parámetros
 @router.get("", response_model=list[PostListResponse])
 async def list_posts(
     pagination: PaginationParams = Depends(),  # ?skip y ?limit
     filters: PostFilterParams = Depends(),  # ?category_id, ?tag, ?author_id, ?search, ?order_by
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),  # el cliente compartido
 ):
-    # pasa cada filtro al repository
+    # la key lleva TODOS los parámetros: cada combinación tiene su propio cache (el status no, siempre es published)
+    cache_key = (
+        f"posts:list:page:{pagination.skip}:limit:{pagination.limit}"
+        f":cat:{filters.category_id or 'all'}"
+        f":tag:{filters.tag or 'all'}:author:{filters.author_id or 'all'}"
+        f":search:{filters.search or 'all'}:order:{filters.order_by}"
+    )
+
+    # 1. Intentar cache
+    cached = await cache_get(redis, cache_key)
+    if cached:
+        return json.loads(cached)
+
+    # 2. Cache miss: la misma consulta de la cápsula 04
     repo = PostRepository(db)
-    posts = await repo.get_all(
+    posts = await repo.get_all(  # la misma consulta con filtros de la cápsula 04
         skip=pagination.skip,
         limit=pagination.limit,
         status=PostStatus.PUBLISHED,  # público: solo publicados; un borrador nunca sale en el listado
@@ -83,42 +110,70 @@ async def list_posts(
         search=filters.search,
         order_by=filters.order_by,
     )
-    # cada Post se convierte al formato ligero
-    return [_build_post_list_item(p) for p in posts]
+
+    # 3. Serializar cada item y armar el arreglo JSON a mano
+    items = [PostListResponse.model_validate(_build_post_list_item(p)) for p in posts]
+    serialized = "[" + ",".join(item.model_dump_json() for item in items) + "]"
+
+    # guarda la página con su TTL corto
+    await cache_set(redis, cache_key, serialized, POST_LIST_CACHE_TTL)
+
+    # la primera respuesta sale de la DB
+    return items
 
 
-# GET /posts/{post_id}: público si está publicado; un borrador solo para su autor o un admin
+# GET /posts/{post_id}: cache-aside; un borrador nunca se cachea
 @router.get("/{post_id}", response_model=PostResponse)
 async def get_post(
     post_id: int,
     current_user: User | None = Depends(get_optional_user),  # None si llega sin token
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),  # el cliente compartido
 ):
-    # busca el post con sus relaciones
+    # una key por post: post:1:details, post:2:details...
+    cache_key = f"post:{post_id}:details"
+
+    # 1. Intentar cache: si está, responde sin tocar PostgreSQL
+    cached = await cache_get(redis, cache_key)
+    if cached:
+        return json.loads(cached)
+
+    # 2. Cache miss: consultar la DB con el repository de siempre
     repo = PostRepository(db)
     post = await repo.get_by_id(post_id)
-    # 404 si no existe
+    # 404 si no existe (no se cachea nada)
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
         )
-    # borrador ajeno o anónimo: 404 (ni siquiera confirma que existe)
-    if post.status != PostStatus.PUBLISHED and not _can_see_draft(post, current_user):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
-        )
-    # lo convierte al formato completo
-    return _build_post_response(post)
+
+    # borrador: las mismas reglas de la cápsula 05, y nunca se cachea
+    if post.status != PostStatus.PUBLISHED:
+        if not _can_see_draft(post, current_user):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Post not found",
+            )
+        # el autor o un admin lo ven, directo de la DB
+        return _build_post_response(post)
+
+    # 3. Serializar y cachear: el mismo dict que arma _build_post_response
+    post_response = PostResponse.model_validate(_build_post_response(post))
+    # model_dump_json convierte fechas y enums a texto; SETEX guarda con TTL
+    await cache_set(redis, cache_key, post_response.model_dump_json(), POST_CACHE_TTL)
+
+    # la primera respuesta sale de la DB
+    return post_response
 
 
-# POST /posts: solo admin o editor
+# POST /posts: solo admin o editor; invalida las listas
 @router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
 async def create_post(
     body: PostCreate,
-    current_user: User = Depends(require_role("admin", "editor")),  # user recibe 403 antes de entrar a la función
+    current_user: User = Depends(require_role("admin", "editor")),  # admin o editor
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),  # nuevo
 ):
     # carga los tags pedidos en una sola query
     tag_repo = TagRepository(db)
@@ -127,15 +182,15 @@ async def create_post(
     # si faltan tags, 400 con los ids que no existen
     if body.tag_ids and len(tags) != len(body.tag_ids):
         found_ids = {t.id for t in tags}
-        missing = [tid for tid in body.tag_ids if tid not in found_ids]  # los ids pedidos que no volvieron
+        missing = [tid for tid in body.tag_ids if tid not in found_ids]
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Tags not found: {missing}",
         )
 
-    # crea el post; el autor sale del token, no del body
+    # crea el post; el autor sale del token
     post_repo = PostRepository(db)
-    post = await post_repo.create(
+    post = await post_repo.create(  # crea la fila y recarga sus relaciones
         title=body.title,
         content=body.content,
         status=body.status.value,  # .value: el texto del enum
@@ -143,22 +198,26 @@ async def create_post(
         category_id=body.category_id,
         tags=tags,
     )
+
+    # nuevo: un post nuevo cambia todas las listas
+    await cache_delete_pattern(redis, "posts:list:*")
+
     # responde con el formato completo
     return _build_post_response(post)
 
 
-# PUT /posts/{post_id}: dueño o admin
+# PUT /posts/{post_id}: dueño o admin; invalida el detalle y las listas
 @router.put("/{post_id}", response_model=PostResponse)
 async def update_post(
     post_id: int,
     body: PostUpdate,
-    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra; el dueño se revisa adentro
+    current_user: User = Depends(get_current_active_user),  # el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),  # nuevo
 ):
     # el post tiene que existir
-    post_repo = PostRepository(db)
+    post_repo = PostRepository(db)  # el post con sus relaciones
     post = await post_repo.get_by_id(post_id)
-    # 404 si no existe
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -172,7 +231,7 @@ async def update_post(
             detail="You can only edit your own posts",
         )
 
-    # exclude_unset: solo los campos que el cliente mandó
+    # solo los campos que el cliente mandó
     update_data = body.model_dump(exclude_unset=True)
     tags = None
 
@@ -203,23 +262,28 @@ async def update_post(
         content=update_data.get("content"),
         status=status_value,
         category_id=update_data.get("category_id"),
-        tags=tags,  # None si no vinieron: la lista no cambia
+        tags=tags,
     )
+
+    # nuevo: invalida el detalle de este post y todas las listas
+    await cache_delete(redis, f"post:{post_id}:details")
+    await cache_delete_pattern(redis, "posts:list:*")
+
     # responde con el post actualizado
     return _build_post_response(updated)
 
 
-# DELETE /posts/{post_id}: dueño o admin
+# DELETE /posts/{post_id}: dueño o admin; invalida el detalle y las listas
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_post(
     post_id: int,
-    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra; el dueño se revisa adentro
+    current_user: User = Depends(get_current_active_user),  # el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),  # nuevo
 ):
     # el post tiene que existir
-    post_repo = PostRepository(db)
+    post_repo = PostRepository(db)  # el post con sus relaciones
     post = await post_repo.get_by_id(post_id)
-    # 404 si no existe
     if not post:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -235,3 +299,7 @@ async def delete_post(
 
     # lo borra; los comentarios caen por el cascade
     await post_repo.delete(post)
+
+    # nuevo: invalida el detalle del post y todas las listas
+    await cache_delete(redis, f"post:{post_id}:details")
+    await cache_delete_pattern(redis, "posts:list:*")

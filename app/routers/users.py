@@ -1,6 +1,15 @@
+# json para leer el perfil cacheado
+import json
+
 # piezas de FastAPI y la sesión async
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+# Redis para el tipo de la dependency
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
+
+# helpers de cache y la dependency de Redis
+from app.core.cache import cache_delete, cache_get, cache_set
+from app.core.redis import get_redis
 
 # sesión, las dependencies de auth y de paginación
 from app.core.database import get_db
@@ -18,12 +27,30 @@ from app.schemas.user import UserResponse, UserUpdate
 # todas las rutas de este archivo empiezan con /users
 router = APIRouter(prefix="/users", tags=["Users"])
 
+# el perfil cambia poco: 10 minutos de vida
+USER_PROFILE_CACHE_TTL = 600  # 10 minutos
 
-# GET /users/me: el perfil del dueño del token
+
+# GET /users/me: el perfil del dueño del token, con cache por usuario
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: User = Depends(get_current_active_user)):
-    # la dependency ya cargó al usuario; solo se devuelve
-    return current_user
+async def get_me(
+    current_user: User = Depends(get_current_active_user),  # el token se valida siempre, con o sin cache
+    redis: Redis = Depends(get_redis),
+):
+    # una key por usuario
+    cache_key = f"user:{current_user.id}:profile"
+
+    # cache hit: el perfil sale de Redis
+    cached = await cache_get(redis, cache_key)
+    if cached:
+        return json.loads(cached)
+
+    # cache miss: serializa el usuario y lo guarda con su TTL
+    user_response = UserResponse.model_validate(current_user)
+    await cache_set(redis, cache_key, user_response.model_dump_json(), USER_PROFILE_CACHE_TTL)
+
+    # la primera respuesta sale del objeto cargado de la DB
+    return user_response
 
 
 # PUT /users/me: el usuario edita su propio perfil
@@ -32,6 +59,7 @@ async def update_me(
     body: UserUpdate,  # username y email, los dos opcionales
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),  # nuevo: para invalidar el perfil cacheado
 ):
     # solo los campos que el cliente mandó
     update_data = body.model_dump(exclude_unset=True)
@@ -60,8 +88,13 @@ async def update_me(
                 detail="Username already taken",
             )
 
-    # aplica los cambios y devuelve el perfil actualizado
+    # aplica los cambios
     updated = await repo.update(current_user, **update_data)
+
+    # nuevo: el perfil cacheado ya no es válido
+    await cache_delete(redis, f"user:{current_user.id}:profile")
+
+    # responde con el perfil actualizado
     return updated
 
 
