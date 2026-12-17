@@ -1,5 +1,8 @@
+# datetime para el timestamp de la notificación; BackgroundTasks para encolar trabajo
+from datetime import datetime, timezone
+
 # piezas de FastAPI y la sesión async
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # sesión, dependency de usuario activo y paginación
@@ -12,6 +15,12 @@ from app.repositories.comment_repository import CommentRepository
 from app.repositories.post_repository import PostRepository
 from app.schemas.comment import CommentCreate, CommentResponse, CommentUpdate
 from app.schemas.post import PostStatus
+# las tres piezas del servicio de notificaciones
+from app.services.notification_service import (
+    log_activity,
+    notification_manager,
+    send_email_notification,
+)
 
 # recurso anidado: el post_id de la URL llega a cada endpoint
 router = APIRouter(prefix="/posts/{post_id}/comments", tags=["Comments"])
@@ -59,15 +68,16 @@ async def list_comments(
     return [_build_comment_response(c) for c in comments]
 
 
-# POST /posts/{post_id}/comments: cualquier usuario autenticado
+# POST /posts/{post_id}/comments: cualquier usuario autenticado; notifica y encola tareas
 @router.post("", response_model=CommentResponse, status_code=status.HTTP_201_CREATED)
 async def create_comment(
     post_id: int,
     body: CommentCreate,
-    current_user: User = Depends(get_current_active_user),  # sin token, 401
+    background_tasks: BackgroundTasks,  # FastAPI inyecta la cola de tareas de este request
+    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado y activo
     db: AsyncSession = Depends(get_db),
 ):
-    # el post tiene que existir
+    # el post tiene que existir (el repository ya trae su autor)
     post_repo = PostRepository(db)
     post = await post_repo.get_by_id(post_id)
     # sin post, o en borrador: 404 (un borrador no es público y no recibe comentarios)
@@ -77,14 +87,53 @@ async def create_comment(
             detail="Post not found",
         )
 
-    # el autor ahora sale del token, no de un valor fijo
+    # guarda el comentario con el autor del token
     comment_repo = CommentRepository(db)
     comment = await comment_repo.create(
         content=body.content,
         post_id=post_id,
-        user_id=current_user.id,  # el id del usuario autenticado
+        user_id=current_user.id,
     )
-    # lo devuelve con author_name
+
+    # WebSocket: arma el mensaje para los suscriptores del post
+    notification_data = {
+        "type": "new_comment",
+        "post_id": post_id,
+        # el comentario nuevo, listo para pintarse en el cliente
+        "comment": {
+            "id": comment.id,
+            "content": comment.content,
+            "author": current_user.username,  # el username sale del usuario autenticado
+            "created_at": comment.created_at.isoformat(),  # isoformat: la fecha como texto, porque JSON no tiene tipo fecha
+        },
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    # await: se envía antes de responder; es rápido, solo escribe en conexiones abiertas
+    await notification_manager.notify_post(post_id, notification_data)
+
+    # background: email al autor del post, después de responder
+    if post.author and post.author.email:
+        # se pasa la función sin llamarla, con sus argumentos
+        background_tasks.add_task(
+            send_email_notification,
+            recipient_email=post.author.email,
+            post_title=post.title,
+            commenter_username=current_user.username,
+            comment_preview=body.content,
+        )
+
+    # background: registra la actividad, también después de responder
+    background_tasks.add_task(
+        log_activity,
+        user_id=current_user.id,
+        action="create",
+        resource_type="comment",
+        resource_id=comment.id,
+        details=f"on post {post_id}",
+    )
+
+    # la misma respuesta de la cápsula 05, con author_name
     return _build_comment_response(comment)
 
 

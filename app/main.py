@@ -2,20 +2,27 @@
 Blog Platform API: Aplicación principal.
 """
 
+# logging para ver los logger.info de los módulos (email, actividad, WebSocket)
+import logging
 # asynccontextmanager: convierte la función lifespan en un context manager
 from contextlib import asynccontextmanager
 
 # la app, el middleware de CORS y text() para escribir SQL crudo
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+# StaticFiles sirve la carpeta app/static (el cliente HTML de prueba)
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 # settings, el engine de PostgreSQL y las funciones del cliente Redis
 from app.core.config import settings
 from app.core.database import engine
 from app.core.redis import init_redis, close_redis, get_redis
-# los seis routers: auth y users son nuevos
-from app.routers import auth, categories, comments, posts, tags, users
+# los siete routers: ws es el nuevo (WebSocket + stats)
+from app.routers import auth, categories, comments, posts, tags, users, ws
+
+# muestra los logger.info de tus módulos (sin esto, solo se ven los logs de uvicorn)
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
 
 
 # todo lo que va antes del yield corre al arrancar; lo de después, al apagar
@@ -69,6 +76,11 @@ app.include_router(posts.router)
 app.include_router(comments.router)
 app.include_router(tags.router)
 app.include_router(categories.router)
+# el WebSocket de notificaciones y GET /ws/stats
+app.include_router(ws.router)
+
+# /static/ws_test.html: el cliente de prueba, servido desde el mismo origen que la API
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 
 # endpoint público de salud, agrupado en Swagger bajo "Health"

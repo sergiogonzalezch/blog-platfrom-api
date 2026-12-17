@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blog Notifications: WebSocket Test</title>
+    <!-- estilos: tema oscuro, botones y colores por tipo de mensaje -->
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 2rem;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: #38bdf8;
+            margin-bottom: 0.5rem;
+            font-size: 1.5rem;
+        }
+
+        .subtitle {
+            color: #94a3b8;
+            margin-bottom: 2rem;
+            font-size: 0.9rem;
+        }
+
+        .config-section {
+            background: #1e293b;
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin-bottom: 1.5rem;
+        }
+
+        label {
+            display: block;
+            color: #94a3b8;
+            font-size: 0.85rem;
+            margin-bottom: 0.3rem;
+        }
+
+        input {
+            width: 100%;
+            padding: 0.6rem;
+            border: 1px solid #334155;
+            border-radius: 4px;
+            background: #0f172a;
+            color: #e2e8f0;
+            font-family: monospace;
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+        }
+
+        input:focus { outline: none; border-color: #38bdf8; }
+
+        .buttons { display: flex; gap: 0.5rem; }
+
+        button {
+            padding: 0.6rem 1.2rem;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.85rem;
+            transition: opacity 0.2s;
+        }
+
+        button:hover { opacity: 0.85; }
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .btn-connect { background: #22c55e; color: #0f172a; }
+        .btn-disconnect { background: #ef4444; color: white; }
+        .btn-ping { background: #3b82f6; color: white; }
+        .btn-stats { background: #8b5cf6; color: white; }
+
+        .status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.4rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .status-disconnected {
+            background: #1c1917;
+            color: #a8a29e;
+        }
+
+        .status-disconnected .status-dot { background: #78716c; }
+
+        .status-connected {
+            background: #052e16;
+            color: #4ade80;
+        }
+
+        .status-connected .status-dot {
+            background: #22c55e;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        #messages {
+            background: #1e293b;
+            border-radius: 8px;
+            padding: 1rem;
+            min-height: 300px;
+            max-height: 500px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 0.85rem;
+            line-height: 1.6;
+        }
+
+        .msg {
+            padding: 0.4rem 0;
+            border-bottom: 1px solid #334155;
+        }
+
+        .msg:last-child { border-bottom: none; }
+        .msg-time { color: #64748b; }
+        .msg-type { font-weight: 700; }
+        .msg-type-connection { color: #22c55e; }
+        .msg-type-comment { color: #f59e0b; }
+        .msg-type-pong { color: #3b82f6; }
+        .msg-type-stats { color: #8b5cf6; }
+        .msg-type-error { color: #ef4444; }
+        .msg-content { color: #cbd5e1; }
+    </style>
+</head>
+<body>
+    <!-- encabezado de la página -->
+    <h1>Blog Notifications</h1>
+    <p class="subtitle">WebSocket test client: Blog Platform API (Semana 12)</p>
+
+    <!-- configuración: a qué post suscribirse y con qué token -->
+    <div class="config-section">
+        <label for="postId">Post ID (suscribirse a notificaciones de este post)</label>
+        <input type="number" id="postId" value="1" min="1">
+
+        <label for="token">JWT Token (obtener de POST /auth/token)</label>
+        <input type="text" id="token" placeholder="eyJhbGciOiJIUzI1NiIs...">
+
+        <!-- indicador de estado: Connected o Disconnected -->
+        <div id="statusBadge" class="status status-disconnected">
+            <span class="status-dot"></span>
+            <span id="statusText">Disconnected</span>
+        </div>
+
+        <!-- botones: conectar, desconectar, ping y stats -->
+        <div class="buttons">
+            <button class="btn-connect" id="btnConnect" onclick="connect()">Connect</button>
+            <button class="btn-disconnect" id="btnDisconnect" onclick="disconnect()" disabled>Disconnect</button>
+            <button class="btn-ping" id="btnPing" onclick="sendPing()" disabled>Ping</button>
+            <button class="btn-stats" id="btnStats" onclick="sendStats()" disabled>Stats</button>
+        </div>
+    </div>
+
+    <!-- aquí se van agregando los mensajes que llegan -->
+    <div id="messages"></div>
+
+    <!-- la lógica del cliente WebSocket -->
+    <script>
+        // la conexión activa (null si no hay)
+        let ws = null;
+
+        // agrega una línea al panel de mensajes con hora y tipo
+        function addMessage(type, content) {
+            const messagesDiv = document.getElementById("messages");
+            const time = new Date().toLocaleTimeString();
+            const typeClass = `msg-type-${type}`;
+
+            const msgEl = document.createElement("div");
+            msgEl.className = "msg";
+            msgEl.innerHTML = `
+                <span class="msg-time">[${time}]</span>
+                <span class="msg-type ${typeClass}">[${type.toUpperCase()}]</span>
+                <span class="msg-content">${content}</span>
+            `;
+
+            // la pega al final y baja el scroll
+            messagesDiv.appendChild(msgEl);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // cambia el indicador y habilita los botones según el estado
+        function setStatus(connected) {
+            const badge = document.getElementById("statusBadge");
+            const text = document.getElementById("statusText");
+            const btnConnect = document.getElementById("btnConnect");
+            const btnDisconnect = document.getElementById("btnDisconnect");
+            const btnPing = document.getElementById("btnPing");
+            const btnStats = document.getElementById("btnStats");
+
+            if (connected) {
+                badge.className = "status status-connected";
+                text.textContent = "Connected";
+                btnConnect.disabled = true;
+                btnDisconnect.disabled = false;
+                btnPing.disabled = false;
+                btnStats.disabled = false;
+            } else {
+                badge.className = "status status-disconnected";
+                text.textContent = "Disconnected";
+                btnConnect.disabled = false;
+                btnDisconnect.disabled = true;
+                btnPing.disabled = true;
+                btnStats.disabled = true;
+            }
+        }
+
+        // abre la conexión al post elegido con el token
+        function connect() {
+            const postId = document.getElementById("postId").value;
+            const token = document.getElementById("token").value.trim();
+
+            // sin token el servidor cierra la conexión: avisa antes
+            if (!token) {
+                addMessage("error", "Token JWT requerido. Obtén uno de POST /auth/token");
+                return;
+            }
+
+            // el token va en la URL porque el navegador no deja mandar headers
+            const wsUrl = `ws://localhost:8000/ws/posts/${postId}?token=${token}`;
+            addMessage("connection", `Connecting to ${wsUrl.split("?")[0]}...`);
+
+            // crea el WebSocket; los eventos de abajo reaccionan a lo que pase
+            ws = new WebSocket(wsUrl);
+
+            // conexión abierta
+            ws.onopen = function() {
+                setStatus(true);
+            };
+
+            // cada mensaje del servidor llega como texto JSON
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+
+                // pinta el mensaje según su tipo
+                switch (data.type) {
+                    case "connection_established":
+                        addMessage("connection", data.message);
+                        break;
+                    case "new_comment":
+                        const c = data.comment;
+                        addMessage(
+                            "comment",
+                            `<strong>${c.author}</strong>: "${c.content}" (comment #${c.id})`
+                        );
+                        break;
+                    case "pong":
+                        addMessage("pong", `Subscribers on this post: ${data.subscribers}`);
+                        break;
+                    case "stats":
+                        addMessage(
+                            "stats",
+                            `Total connections: ${data.total_connections}, ` +
+                            `Posts with subscribers: ${data.posts_with_subscribers}`
+                        );
+                        break;
+                    default:
+                        addMessage("connection", JSON.stringify(data));
+                }
+            };
+
+            // conexión cerrada: muestra el motivo que mandó el servidor
+            ws.onclose = function(event) {
+                setStatus(false);
+                addMessage("connection", `Disconnected: ${event.reason || "connection closed"} (code: ${event.code})`);
+                ws = null;
+            };
+
+            // error de red o del servidor
+            ws.onerror = function() {
+                addMessage("error", "WebSocket error: check console");
+            };
+        }
+
+        // cierra la conexión desde el cliente
+        function disconnect() {
+            if (ws) {
+                ws.close();
+            }
+        }
+
+        // ping: el servidor responde cuántos hay en este post
+        function sendPing() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send("ping");
+            }
+        }
+
+        // stats: el servidor responde el resumen de conexiones
+        function sendStats() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send("stats");
+            }
+        }
+    </script>
+</body>
+</html>
