@@ -14,6 +14,8 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.database import engine
 from app.core.redis import init_redis, close_redis, get_redis
+# los cuatro routers de esta cápsula
+from app.routers import categories, comments, posts, tags
 
 
 # todo lo que va antes del yield corre al arrancar; lo de después, al apagar
@@ -58,6 +60,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# registra cada router: sus endpoints aparecen en la app y en Swagger
+app.include_router(posts.router)
+app.include_router(comments.router)
+app.include_router(tags.router)
+app.include_router(categories.router)
 
 
 # endpoint público de salud, agrupado en Swagger bajo "Health"

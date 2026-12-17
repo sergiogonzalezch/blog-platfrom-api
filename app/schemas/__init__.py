@@ -1,0 +1,14 @@
+# reúne los schemas para importarlos desde app.schemas
+from app.schemas.category import CategoryCreate, CategoryResponse
+from app.schemas.comment import CommentCreate, CommentResponse, CommentUpdate
+# los cinco schemas de posts (y su enum)
+from app.schemas.post import (
+    PostCreate,
+    PostListResponse,
+    PostResponse,
+    PostStatus,  # el enum también: lo usa el filtro de status
+    PostUpdate,
+)
+# tags y usuarios
+from app.schemas.tag import TagCreate, TagResponse
+from app.schemas.user import UserCreate, UserResponse, UserRole, UserUpdate
