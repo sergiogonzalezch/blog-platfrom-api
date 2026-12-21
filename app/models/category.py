@@ -36,7 +36,6 @@ class Category(Base):
     # los posts de esta categoría (el otro lado es Post.category)
     posts: Mapped[list["Post"]] = relationship(
         back_populates="category",
-        lazy="selectin",
     )
 
     # cómo se ve el objeto al imprimirlo

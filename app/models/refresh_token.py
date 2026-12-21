@@ -41,7 +41,6 @@ class RefreshToken(Base):
     # el objeto User dueño (el otro lado es User.refresh_tokens)
     user: Mapped["User"] = relationship(
         back_populates="refresh_tokens",
-        lazy="selectin",
     )
 
     # cómo se ve el objeto al imprimirlo

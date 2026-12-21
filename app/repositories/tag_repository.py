@@ -2,28 +2,17 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# slugify para la columna slug; Tag es el modelo
+# slugify para la columna slug; Tag es el modelo; la base con el CRUD genérico
 from app.core.slugs import slugify
 from app.models.tag import Tag
+from app.repositories.base import BaseRepository
 
 
 # todo el acceso a la tabla tags pasa por aquí
-class TagRepository:
-    # recibe la sesión del request
+class TagRepository(BaseRepository[Tag]):
+    # fija el modelo y el orden: get_by_id, get_all, save y delete vienen heredados
     def __init__(self, db: AsyncSession):
-        self.db = db
-
-    # todos los tags, ordenados por nombre
-    async def get_all(self) -> list[Tag]:
-        result = await self.db.execute(
-            select(Tag).order_by(Tag.name)
-        )
-        # scalars() devuelve objetos Tag
-        return list(result.scalars().all())
-
-    # busca por primary key
-    async def get_by_id(self, tag_id: int) -> Tag | None:
-        return await self.db.get(Tag, tag_id)
+        super().__init__(Tag, db, order_by=Tag.name)
 
     # varios tags de una vez: WHERE id IN (...)
     async def get_by_ids(self, tag_ids: list[int]) -> list[Tag]:
@@ -33,7 +22,7 @@ class TagRepository:
         result = await self.db.execute(
             select(Tag).where(Tag.id.in_(tag_ids))
         )
-        # solo devuelve los que existen; el router compara cuántos pidió
+        # solo devuelve los que existen; el service compara cuántos pidió
         return list(result.scalars().all())
 
     # busca por nombre exacto: el router lo usa para el 409
@@ -46,9 +35,4 @@ class TagRepository:
 
     # crea la fila con su slug
     async def create(self, name: str) -> Tag:
-        tag = Tag(name=name, slug=slugify(name))
-        # agrega, guarda y recarga para traer id y created_at
-        self.db.add(tag)
-        await self.db.commit()
-        await self.db.refresh(tag)
-        return tag
+        return await self.save(Tag(name=name, slug=slugify(name)))

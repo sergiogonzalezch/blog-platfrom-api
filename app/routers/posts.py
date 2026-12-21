@@ -8,50 +8,31 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # los helpers con fallback y la dependency de Redis
-from app.core.cache import cache_delete, cache_delete_pattern, cache_get, cache_set
+from app.core.cache import cache_get, cache_set
 from app.core.redis import get_redis
 
-# sesión y las dependencies nuevas de auth
+# sesión, las dependencies de auth y los helpers de 404 y 403
 from app.core.database import get_db
 from app.dependencies.auth import get_current_active_user, get_optional_user, require_role
+from app.dependencies.common import check_ownership, get_or_404
 # filtros y paginación de la cápsula 04
 from app.dependencies.filters import PostFilterParams
 from app.dependencies.pagination import PaginationParams
-# modelo, repositories y schemas
+# modelo, repository, schemas y el service con la lógica de escritura
 from app.models.user import User
 from app.repositories.post_repository import PostRepository
-from app.repositories.tag_repository import TagRepository
 from app.schemas.post import PostCreate, PostListResponse, PostResponse, PostStatus, PostUpdate
+from app.services.post_service import PostService, TagsNotFoundError, post_detail_cache_key
 
 # todas las rutas de este archivo empiezan con /posts
 router = APIRouter(prefix="/posts", tags=["Posts"])
 
 # vida de cada tipo de cache, en segundos
-POST_CACHE_TTL = 300      # 5 minutos
-POST_LIST_CACHE_TTL = 120  # 2 minutos
+POST_CACHE_TTL = 300      # 5 minutos: un post cambia poco
+POST_LIST_CACHE_TTL = 120  # 2 minutos: la lista cambia cuando cambia cualquier post
 
 
-# convierte un Post en el dict de PostResponse
-def _build_post_response(post) -> dict:
-    return {
-        # los campos de la tabla tal cual
-        "id": post.id,
-        "title": post.title,
-        "content": post.content,
-        "status": post.status,
-        "author_id": post.author_id,
-        "author_name": post.author.username if post.author else None,  # nombre del autor desde la relación cargada
-        "category_id": post.category_id,
-        "category_name": post.category.name if post.category else None,  # nombre de la categoría, o None
-        "tags": [tag.name for tag in post.tags] if post.tags else [],  # solo los nombres de los tags
-        "comment_count": len(post.comments) if post.comments else 0,  # cuenta la lista ya cargada; no hace otra query
-        # fechas de creación y edición
-        "created_at": post.created_at,
-        "updated_at": post.updated_at,
-    }
-
-
-# lo mismo para los listados, sin content
+# convierte un Post en el dict de PostListResponse (las relaciones ya vienen cargadas)
 def _build_post_list_item(post) -> dict:
     return {
         # los campos de la tabla tal cual
@@ -59,12 +40,21 @@ def _build_post_list_item(post) -> dict:
         "title": post.title,
         "status": post.status,
         "author_id": post.author_id,
-        "author_name": post.author.username if post.author else None,  # los mismos campos armados desde relaciones
-        "category_name": post.category.name if post.category else None,
-        "tags": [tag.name for tag in post.tags] if post.tags else [],
-        "comment_count": len(post.comments) if post.comments else 0,
-        # solo la fecha de creación
+        "author_name": post.author.username if post.author else None,  # nombre del autor desde la relación cargada
+        "category_name": post.category.name if post.category else None,  # nombre de la categoría, o None
+        "tags": [tag.name for tag in post.tags],  # solo los nombres de los tags
+        "comment_count": len(post.comments),  # cuenta la lista ya cargada; no hace otra query
         "created_at": post.created_at,
+    }
+
+
+# el detalle: lo mismo que el listado más content, category_id y updated_at
+def _build_post_response(post) -> dict:
+    return {
+        **_build_post_list_item(post),
+        "content": post.content,
+        "category_id": post.category_id,
+        "updated_at": post.updated_at,
     }
 
 
@@ -75,6 +65,11 @@ def _can_see_draft(post, user) -> bool:
         return False
     # el autor o un admin: sí
     return post.author_id == user.id or user.role == "admin"
+
+
+# el error de negocio del service, traducido a HTTP
+def _tags_not_found(error: TagsNotFoundError) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
 
 
 # GET /posts: público, con cache por combinación de parámetros
@@ -98,9 +93,9 @@ async def list_posts(
     if cached:
         return json.loads(cached)
 
-    # 2. Cache miss: la misma consulta de la cápsula 04
+    # 2. Cache miss: 5 queries fijas (posts + una por relación), haya 10 o 1000 posts
     repo = PostRepository(db)
-    posts = await repo.get_all(  # la misma consulta con filtros de la cápsula 04
+    posts = await repo.get_all(
         skip=pagination.skip,
         limit=pagination.limit,
         status=PostStatus.PUBLISHED,  # público: solo publicados; un borrador nunca sale en el listado
@@ -131,175 +126,84 @@ async def get_post(
     redis: Redis = Depends(get_redis),  # el cliente compartido
 ):
     # una key por post: post:1:details, post:2:details...
-    cache_key = f"post:{post_id}:details"
+    cache_key = post_detail_cache_key(post_id)
 
     # 1. Intentar cache: si está, responde sin tocar PostgreSQL
     cached = await cache_get(redis, cache_key)
     if cached:
         return json.loads(cached)
 
-    # 2. Cache miss: consultar la DB con el repository de siempre
-    repo = PostRepository(db)
-    post = await repo.get_by_id(post_id)
-    # 404 si no existe (no se cachea nada)
-    if not post:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
-        )
+    # 2. Cache miss: consultar la DB (404 si no existe; no se cachea nada)
+    post = get_or_404(await PostRepository(db).get_by_id(post_id), "Post not found")
 
-    # borrador: las mismas reglas de la cápsula 05, y nunca se cachea
+    # borrador: solo su autor o un admin lo ven, directo de la DB y sin cachear
     if post.status != PostStatus.PUBLISHED:
         if not _can_see_draft(post, current_user):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Post not found",
             )
-        # el autor o un admin lo ven, directo de la DB
         return _build_post_response(post)
 
-    # 3. Serializar y cachear: el mismo dict que arma _build_post_response
+    # 3. Serializar y cachear: model_dump_json convierte fechas y enums a texto
     post_response = PostResponse.model_validate(_build_post_response(post))
-    # model_dump_json convierte fechas y enums a texto; SETEX guarda con TTL
     await cache_set(redis, cache_key, post_response.model_dump_json(), POST_CACHE_TTL)
 
     # la primera respuesta sale de la DB
     return post_response
 
 
-# POST /posts: solo admin o editor; invalida las listas
+# POST /posts: solo admin o editor
 @router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
 async def create_post(
     body: PostCreate,
     current_user: User = Depends(require_role("admin", "editor")),  # admin o editor
     db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),  # nuevo
+    redis: Redis = Depends(get_redis),
 ):
-    # carga los tags pedidos en una sola query
-    tag_repo = TagRepository(db)
-    tags = await tag_repo.get_by_ids(body.tag_ids) if body.tag_ids else []
-
-    # si faltan tags, 400 con los ids que no existen
-    if body.tag_ids and len(tags) != len(body.tag_ids):
-        found_ids = {t.id for t in tags}
-        missing = [tid for tid in body.tag_ids if tid not in found_ids]
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Tags not found: {missing}",
-        )
-
-    # crea el post; el autor sale del token
-    post_repo = PostRepository(db)
-    post = await post_repo.create(  # crea la fila y recarga sus relaciones
-        title=body.title,
-        content=body.content,
-        status=body.status.value,  # .value: el texto del enum
-        author_id=current_user.id,  # el id del usuario autenticado
-        category_id=body.category_id,
-        tags=tags,
-    )
-
-    # nuevo: un post nuevo cambia todas las listas
-    await cache_delete_pattern(redis, "posts:list:*")
-
-    # responde con el formato completo
+    # el service valida los tags, crea el post e invalida las listas
+    service = PostService(db, redis)
+    try:
+        post = await service.create_post(body, current_user.id)
+    except TagsNotFoundError as error:
+        raise _tags_not_found(error)
+    # el router solo traduce el resultado a la respuesta HTTP
     return _build_post_response(post)
 
 
-# PUT /posts/{post_id}: dueño o admin; invalida el detalle y las listas
+# PUT /posts/{post_id}: dueño o admin
 @router.put("/{post_id}", response_model=PostResponse)
 async def update_post(
     post_id: int,
     body: PostUpdate,
     current_user: User = Depends(get_current_active_user),  # el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),  # nuevo
+    redis: Redis = Depends(get_redis),
 ):
-    # el post tiene que existir
-    post_repo = PostRepository(db)  # el post con sus relaciones
-    post = await post_repo.get_by_id(post_id)
-    if not post:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
-        )
+    # 404 si no existe; 403 si no es tuyo y no eres admin
+    post = get_or_404(await PostRepository(db).get_by_id(post_id), "Post not found")
+    check_ownership(post.author_id, current_user, "post")
 
-    # ownership: si no es tuyo y no eres admin, 403
-    if post.author_id != current_user.id and current_user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only edit your own posts",
-        )
-
-    # solo los campos que el cliente mandó
-    update_data = body.model_dump(exclude_unset=True)
-    tags = None
-
-    # tags: solo si vinieron, y se cargan por id
-    if "tag_ids" in update_data:
-        tag_ids = update_data.pop("tag_ids")
-        if tag_ids is not None:
-            tag_repo = TagRepository(db)
-            tags = await tag_repo.get_by_ids(tag_ids)
-            # el mismo 400 que en create_post: un id que no existe no se ignora en silencio
-            if len(tags) != len(tag_ids):
-                found_ids = {t.id for t in tags}
-                missing = [tid for tid in tag_ids if tid not in found_ids]
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Tags not found: {missing}",
-                )
-
-    # status: del enum al texto, si vino
-    status_value = None
-    if "status" in update_data and update_data["status"] is not None:
-        status_value = update_data["status"].value
-
-    # aplica los cambios; los None no se tocan
-    updated = await post_repo.update(
-        post=post,
-        title=update_data.get("title"),
-        content=update_data.get("content"),
-        status=status_value,
-        category_id=update_data.get("category_id"),
-        tags=tags,
-    )
-
-    # nuevo: invalida el detalle de este post y todas las listas
-    await cache_delete(redis, f"post:{post_id}:details")
-    await cache_delete_pattern(redis, "posts:list:*")
-
-    # responde con el post actualizado
+    # el service aplica los cambios e invalida el detalle y las listas
+    service = PostService(db, redis)
+    try:
+        updated = await service.update_post(post, body)
+    except TagsNotFoundError as error:
+        raise _tags_not_found(error)
     return _build_post_response(updated)
 
 
-# DELETE /posts/{post_id}: dueño o admin; invalida el detalle y las listas
+# DELETE /posts/{post_id}: dueño o admin
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_post(
     post_id: int,
     current_user: User = Depends(get_current_active_user),  # el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),  # nuevo
+    redis: Redis = Depends(get_redis),
 ):
-    # el post tiene que existir
-    post_repo = PostRepository(db)  # el post con sus relaciones
-    post = await post_repo.get_by_id(post_id)
-    if not post:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
-        )
+    # las mismas reglas que en PUT
+    post = get_or_404(await PostRepository(db).get_by_id(post_id), "Post not found")
+    check_ownership(post.author_id, current_user, "post")
 
-    # la misma regla de ownership que en PUT
-    if post.author_id != current_user.id and current_user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only delete your own posts",
-        )
-
-    # lo borra; los comentarios caen por el cascade
-    await post_repo.delete(post)
-
-    # nuevo: invalida el detalle del post y todas las listas
-    await cache_delete(redis, f"post:{post_id}:details")
-    await cache_delete_pattern(redis, "posts:list:*")
+    # lo borra (los comentarios caen por el cascade) e invalida su cache
+    await PostService(db, redis).delete_post(post)

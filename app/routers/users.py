@@ -24,8 +24,14 @@ from app.routers.posts import _build_post_list_item
 from app.schemas.post import PostListResponse, PostStatus
 from app.schemas.user import UserResponse, UserUpdate
 
-# todas las rutas de este archivo empiezan con /users
-router = APIRouter(prefix="/users", tags=["Users"])
+# todas las rutas de este archivo empiezan con /users y todas exigen un usuario activo:
+# la dependency del router corre antes de cada endpoint (sin token válido, 401), y los
+# que necesitan el objeto User lo declaran igual; FastAPI no la ejecuta dos veces por request
+router = APIRouter(
+    prefix="/users",
+    tags=["Users"],
+    dependencies=[Depends(get_current_active_user)],
+)
 
 # el perfil cambia poco: 10 minutos de vida
 USER_PROFILE_CACHE_TTL = 600  # 10 minutos
@@ -59,7 +65,7 @@ async def update_me(
     body: UserUpdate,  # username y email, los dos opcionales
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
-    redis: Redis = Depends(get_redis),  # nuevo: para invalidar el perfil cacheado
+    redis: Redis = Depends(get_redis),  # para invalidar el perfil cacheado
 ):
     # solo los campos que el cliente mandó
     update_data = body.model_dump(exclude_unset=True)

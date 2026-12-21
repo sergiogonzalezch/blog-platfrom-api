@@ -23,7 +23,7 @@ from app.core.config import settings
 # el engine guarda el pool de conexiones a PostgreSQL (una sola instancia para toda la app)
 engine = create_async_engine(
     settings.database_url,
-    # con DEBUG=true imprime cada query SQL en la terminal
+    # con DEBUG=true imprime cada query SQL: solo para diagnosticar (N+1), luego vuelve a false
     echo=settings.debug,
     # 20 conexiones fijas más 10 extra en picos de carga
     pool_size=20,

@@ -2,19 +2,16 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# el modelo User
+# el modelo User y la base con el CRUD genérico
 from app.models.user import User
+from app.repositories.base import BaseRepository
 
 
 # todo el acceso a la tabla users pasa por aquí
-class UserRepository:
-    # recibe la sesión del request
+class UserRepository(BaseRepository[User]):
+    # get_by_id, get_all (los más nuevos primero), save y delete vienen heredados
     def __init__(self, db: AsyncSession):
-        self.db = db
-
-    # busca por primary key
-    async def get_by_id(self, user_id: int) -> User | None:
-        return await self.db.get(User, user_id)
+        super().__init__(User, db, order_by=User.created_at.desc())
 
     # busca por email: lo usan el login y el registro
     async def get_by_email(self, email: str) -> User | None:
@@ -32,14 +29,6 @@ class UserRepository:
         # el objeto o None
         return result.scalar_one_or_none()
 
-    # lista paginada, los más nuevos primero
-    async def get_all(self, skip: int = 0, limit: int = 50) -> list[User]:
-        result = await self.db.execute(
-            select(User).order_by(User.created_at.desc()).offset(skip).limit(limit)
-        )
-        # los objetos User
-        return list(result.scalars().all())
-
     # crea un usuario con el password ya hasheado
     async def create(
         self,
@@ -48,18 +37,14 @@ class UserRepository:
         hashed_password: str,
         role: str = "user",  # todo registro nuevo es user
     ) -> User:
-        # arma el objeto
-        user = User(
-            email=email,
-            username=username,
-            hashed_password=hashed_password,
-            role=role,
+        return await self.save(
+            User(
+                email=email,
+                username=username,
+                hashed_password=hashed_password,
+                role=role,
+            )
         )
-        # agrega, guarda y recarga para traer id y created_at
-        self.db.add(user)
-        await self.db.commit()
-        await self.db.refresh(user)
-        return user
 
     # actualiza solo los campos que llegaron con valor
     async def update(self, user: User, **kwargs) -> User:

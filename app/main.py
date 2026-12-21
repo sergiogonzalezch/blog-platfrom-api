@@ -18,8 +18,9 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.database import engine
 from app.core.redis import init_redis, close_redis
-# el middleware de rate limiting (usa Redis)
+# el middleware de rate limiting (usa Redis) y el de timing
 from app.middleware.rate_limiter import RateLimitMiddleware
+from app.middleware.timing import TimingMiddleware
 # los routers: health es el nuevo (reemplaza el /health de la cápsula 02)
 from app.routers import auth, categories, comments, health, posts, tags, users, ws
 
@@ -72,6 +73,9 @@ app.add_middleware(
 
 # registra el middleware: corre en cada request HTTP
 app.add_middleware(RateLimitMiddleware)
+
+# el último que se agrega es el más externo: así el tiempo incluye también el rate limiting
+app.add_middleware(TimingMiddleware)
 
 # auth y users primero: así aparecen arriba en Swagger
 app.include_router(auth.router)

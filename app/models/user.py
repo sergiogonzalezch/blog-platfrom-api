@@ -50,17 +50,14 @@ class User(TimestampMixin, Base):
     # los posts que escribió este usuario (el otro lado es Post.author)
     posts: Mapped[list["Post"]] = relationship(
         back_populates="author",
-        lazy="selectin",
     )
     # sus comentarios (el otro lado es Comment.author)
     comments: Mapped[list["Comment"]] = relationship(
         back_populates="author",
-        lazy="selectin",
     )
     # sus refresh tokens (el otro lado es RefreshToken.user)
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
         back_populates="user",
-        lazy="selectin",
     )
 
     # cómo se ve el objeto al imprimirlo en logs o en la terminal

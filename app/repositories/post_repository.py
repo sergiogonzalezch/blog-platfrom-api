@@ -10,6 +10,13 @@ from app.models.post import Post
 from app.models.tag import Tag
 
 
+# los órdenes permitidos como datos: agregar uno es agregar una línea, no otro elif
+ORDER_BY = {
+    "newest": Post.created_at.desc(),
+    "oldest": Post.created_at.asc(),
+}
+
+
 # todo el acceso a la tabla posts pasa por aquí
 class PostRepository:
     # recibe la sesión del request
@@ -73,11 +80,8 @@ class PostRepository:
                 Post.title.ilike(search_filter) | Post.content.ilike(search_filter)
             )
 
-        # oldest: ascendente; cualquier otro valor: los más nuevos primero
-        if order_by == "oldest":
-            query = query.order_by(Post.created_at.asc())
-        else:
-            query = query.order_by(Post.created_at.desc())
+        # un valor desconocido cae en newest, como antes
+        query = query.order_by(ORDER_BY.get(order_by, ORDER_BY["newest"]))
 
         # paginación al final, después de filtrar y ordenar
         query = query.offset(skip).limit(limit)
@@ -131,16 +135,10 @@ class PostRepository:
         if tags:
             post.tags = tags
 
-        # agrega, guarda y recarga los campos de la tabla
+        # agrega, guarda y lo relee con todas sus relaciones
         self.db.add(post)
         await self.db.commit()
-        await self.db.refresh(post)
-
-        # vuelve a leerlo con la query base para traer las relaciones
-        result = await self.db.execute(
-            self._base_query().where(Post.id == post.id)
-        )
-        return result.scalar_one()
+        return await self._reload(post.id)
 
     # edición parcial: None significa "no tocar este campo"
     async def update(
@@ -164,13 +162,17 @@ class PostRepository:
         if tags is not None:  # reemplaza la lista completa de tags
             post.tags = tags
 
-        # guarda y recarga
+        # guarda y lo relee con todas sus relaciones
         await self.db.commit()
-        await self.db.refresh(post)
+        return await self._reload(post.id)
 
-        # vuelve a leerlo con todas las relaciones
+    # relee un post recién escrito: columnas frescas (updated_at) y relaciones cargadas
+    async def _reload(self, post_id: int) -> Post:
+        # populate_existing pisa el objeto del identity map; reemplaza al refresh() + otra query
         result = await self.db.execute(
-            self._base_query().where(Post.id == post.id)
+            self._base_query()
+            .where(Post.id == post_id)
+            .execution_options(populate_existing=True)
         )
         return result.scalar_one()
 

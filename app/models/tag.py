@@ -47,7 +47,6 @@ class Tag(Base):
     posts: Mapped[list["Post"]] = relationship(
         secondary=post_tags,
         back_populates="tags",
-        lazy="selectin",
     )
 
     # cómo se ve el objeto al imprimirlo

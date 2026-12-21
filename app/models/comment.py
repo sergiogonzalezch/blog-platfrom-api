@@ -2,8 +2,8 @@
 Modelo Comment.
 """
 
-# Text para el contenido y ForeignKey para las dos relaciones
-from sqlalchemy import Text, ForeignKey
+# Text para el contenido, ForeignKey para las dos relaciones e Index para sus índices
+from sqlalchemy import ForeignKey, Index, Text
 # las herramientas para declarar columnas y relaciones
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,16 +29,20 @@ class Comment(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"),
     )
 
-    # Relaciones
+    # Relaciones: lazy por default; el repository carga el autor con selectinload
     # el objeto Post (el otro lado es Post.comments)
     post: Mapped["Post"] = relationship(
         back_populates="comments",
-        lazy="selectin",
     )
     # el objeto User del autor, usando la FK user_id (el otro lado es User.comments)
     author: Mapped["User"] = relationship(
         back_populates="comments",
-        lazy="selectin",
+    )
+
+    # las dos FK: listar comentarios de un post y de un usuario (y el borrado en cascada)
+    __table_args__ = (
+        Index("ix_comments_post_id", "post_id"),
+        Index("ix_comments_user_id", "user_id"),
     )
 
     # cómo se ve el objeto al imprimirlo

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # sesión, dependency de usuario activo y paginación
 from app.core.database import get_db
 from app.dependencies.auth import get_current_active_user
+from app.dependencies.common import check_ownership, get_or_404
 from app.dependencies.pagination import PaginationParams
 # modelo, repositories y schemas
 from app.models.user import User
@@ -40,6 +41,15 @@ def _build_comment_response(comment) -> dict:
     }
 
 
+# el comentario si existe y pertenece al post de la URL; si no, 404
+async def _get_comment_of_post(repo: CommentRepository, post_id: int, comment_id: int):
+    comment = await repo.get_by_id(comment_id)
+    # uno de otro post cuenta como inexistente: /posts/1/comments/7 no toca el comentario del post 2
+    if comment is not None and comment.post_id != post_id:
+        comment = None
+    return get_or_404(comment, "Comment not found")
+
+
 # GET /posts/{post_id}/comments: público
 @router.get("", response_model=list[CommentResponse])
 async def list_comments(
@@ -47,15 +57,8 @@ async def list_comments(
     pagination: PaginationParams = Depends(),  # ?skip y ?limit
     db: AsyncSession = Depends(get_db),  # la sesión del request
 ):
-    # primero confirma que el post existe
-    post_repo = PostRepository(db)
-    post = await post_repo.get_by_id(post_id)
-    # sin post, 404
-    if not post:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
-        )
+    # primero confirma que el post existe; sin post, 404
+    get_or_404(await PostRepository(db).get_by_id(post_id), "Post not found")
 
     # trae la página de comentarios
     comment_repo = CommentRepository(db)
@@ -146,23 +149,10 @@ async def update_comment(
     current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra; el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
 ):
-    # busca el comentario por id
+    # 404 si no existe o es de otro post; 403 si no es tuyo y no eres admin
     comment_repo = CommentRepository(db)
-    comment = await comment_repo.get_by_id(comment_id)
-
-    # 404 si no existe o si pertenece a otro post
-    if not comment or comment.post_id != post_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Comment not found",
-        )
-
-    # ownership: si no es tuyo y no eres admin, 403
-    if comment.user_id != current_user.id and current_user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only edit your own comments",
-        )
+    comment = await _get_comment_of_post(comment_repo, post_id, comment_id)
+    check_ownership(comment.user_id, current_user, "comment")
 
     # guarda el texto nuevo y lo devuelve
     updated = await comment_repo.update(comment, content=body.content)
@@ -177,23 +167,10 @@ async def delete_comment(
     current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra
     db: AsyncSession = Depends(get_db),
 ):
-    # busca el comentario por id
+    # las mismas reglas que en PUT
     comment_repo = CommentRepository(db)
-    comment = await comment_repo.get_by_id(comment_id)
-
-    # la misma regla: 404 si no existe o es de otro post
-    if not comment or comment.post_id != post_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Comment not found",
-        )
-
-    # la misma regla de ownership
-    if comment.user_id != current_user.id and current_user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only delete your own comments",
-        )
+    comment = await _get_comment_of_post(comment_repo, post_id, comment_id)
+    check_ownership(comment.user_id, current_user, "comment")
 
     # lo borra; FastAPI responde 204
     await comment_repo.delete(comment)

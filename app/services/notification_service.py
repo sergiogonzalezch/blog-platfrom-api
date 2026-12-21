@@ -1,7 +1,6 @@
 # app/services/notification_service.py
-# asyncio para el sleep; json y logging; datetime para el timestamp
+# asyncio para el sleep; logging; datetime para el timestamp
 import asyncio
-import json
 import logging
 from datetime import datetime, timezone
 

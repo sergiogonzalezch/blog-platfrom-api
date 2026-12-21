@@ -58,26 +58,30 @@ class CommentRepository:
             post_id=post_id,
             user_id=user_id,
         )
-        # agrega, guarda y recarga los campos de la tabla
+        # agrega y guarda
         self.db.add(comment)
         await self.db.commit()
-        await self.db.refresh(comment)
-        # refresh no trae relaciones: vuelve a leerlo con el autor cargado
-        result = await self.db.execute(
-            select(Comment)
-            .options(selectinload(Comment.author))
-            .where(Comment.id == comment.id)
-        )
-        # el comentario listo para la respuesta
-        return result.scalar_one()
+        # vuelve a leerlo con el autor cargado (sin esto, comment.author daría MissingGreenlet)
+        return await self._reload(comment.id)
 
     # cambia el texto, guarda y recarga
     async def update(self, comment: Comment, content: str) -> Comment:
         comment.content = content
         await self.db.commit()
-        await self.db.refresh(comment)
-        # devuelve el mismo objeto ya actualizado
-        return comment
+        # refresh() dejaría author sin cargar: se relee con selectinload
+        return await self._reload(comment.id)
+
+    # relee un comentario recién escrito: updated_at fresco y el autor cargado
+    async def _reload(self, comment_id: int) -> Comment:
+        result = await self.db.execute(
+            select(Comment)
+            .options(selectinload(Comment.author))
+            .where(Comment.id == comment_id)
+            # populate_existing: pisa el objeto del identity map con lo que hay en la base
+            .execution_options(populate_existing=True)
+        )
+        # el comentario listo para la respuesta
+        return result.scalar_one()
 
     # borra la fila y confirma
     async def delete(self, comment: Comment) -> None:
