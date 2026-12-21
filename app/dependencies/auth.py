@@ -1,8 +1,8 @@
 # piezas de FastAPI; OAuth2PasswordBearer lee el header Authorization: Bearer
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
 # jwt para atrapar sus errores; AsyncSession para la sesión
 import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # la sesión, el decodificador de tokens y el modelo User
@@ -12,7 +12,9 @@ from app.models.user import User
 
 # tokenUrl le dice a Swagger dónde está el login; sin token responde 401 solo
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")
-oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)  # auto_error=False: sin token devuelve None en vez de 401
+oauth2_scheme_optional = OAuth2PasswordBearer(
+    tokenUrl="/auth/token", auto_error=False
+)  # auto_error=False: sin token devuelve None en vez de 401
 
 
 # la dependency base: del token al User
@@ -44,7 +46,8 @@ async def get_current_user(
         user_id = int(user_id_str)
     # firma mala, token expirado o sub que no es número: 401
     except (jwt.InvalidTokenError, ValueError):
-        raise credentials_exception
+        # from None: el 401 no arrastra el detalle interno del JWT
+        raise credentials_exception from None
 
     # busca al usuario; si lo borraron, el token ya no vale
     user = await db.get(User, user_id)
@@ -80,10 +83,14 @@ def require_role(*allowed_roles: str):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 # .value muestra "user" en vez de "UserRole.USER"
-                detail=f"Role '{current_user.role.value}' does not have permission. Required: {', '.join(allowed_roles)}",
+                detail=(
+                    f"Role '{current_user.role.value}' does not have permission. "
+                    f"Required: {', '.join(allowed_roles)}"
+                ),
             )
         # pasa el chequeo: el endpoint recibe al usuario
         return current_user
+
     # devuelve la función, no la ejecuta
     return role_checker
 

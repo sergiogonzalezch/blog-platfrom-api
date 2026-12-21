@@ -1,5 +1,5 @@
 # datetime para el timestamp de la notificación; BackgroundTasks para encolar trabajo
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 # piezas de FastAPI y la sesión async
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -10,12 +10,14 @@ from app.core.database import get_db
 from app.dependencies.auth import get_current_active_user
 from app.dependencies.common import check_ownership, get_or_404
 from app.dependencies.pagination import PaginationParams
+
 # modelo, repositories y schemas
 from app.models.user import User
 from app.repositories.comment_repository import CommentRepository
 from app.repositories.post_repository import PostRepository
 from app.schemas.comment import CommentCreate, CommentResponse, CommentUpdate
 from app.schemas.post import PostStatus
+
 # las tres piezas del servicio de notificaciones
 from app.services.notification_service import (
     log_activity,
@@ -35,7 +37,9 @@ def _build_comment_response(comment) -> dict:
         "content": comment.content,
         "post_id": comment.post_id,
         "user_id": comment.user_id,  # el id del autor, tal como está en la tabla
-        "author_name": comment.author.username if comment.author else None,  # el autor ya viene cargado por el repository
+        "author_name": comment.author.username
+        if comment.author
+        else None,  # el autor ya viene cargado por el repository
         "created_at": comment.created_at,  # fechas de creación y edición
         "updated_at": comment.updated_at,
     }
@@ -44,7 +48,8 @@ def _build_comment_response(comment) -> dict:
 # el comentario si existe y pertenece al post de la URL; si no, 404
 async def _get_comment_of_post(repo: CommentRepository, post_id: int, comment_id: int):
     comment = await repo.get_by_id(comment_id)
-    # uno de otro post cuenta como inexistente: /posts/1/comments/7 no toca el comentario del post 2
+    # uno de otro post cuenta como inexistente: /posts/1/comments/7 no toca el
+    # comentario del post 2
     if comment is not None and comment.post_id != post_id:
         comment = None
     return get_or_404(comment, "Comment not found")
@@ -71,13 +76,17 @@ async def list_comments(
     return [_build_comment_response(c) for c in comments]
 
 
-# POST /posts/{post_id}/comments: cualquier usuario autenticado; notifica y encola tareas
+# POST /posts/{post_id}/comments: cualquier usuario autenticado; notifica y encola
+# tareas
 @router.post("", response_model=CommentResponse, status_code=status.HTTP_201_CREATED)
 async def create_comment(
     post_id: int,
     body: CommentCreate,
-    background_tasks: BackgroundTasks,  # FastAPI inyecta la cola de tareas de este request
-    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado y activo
+    # FastAPI inyecta la cola de tareas de este request
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(
+        get_current_active_user
+    ),  # cualquier usuario autenticado y activo
     db: AsyncSession = Depends(get_db),
 ):
     # el post tiene que existir (el repository ya trae su autor)
@@ -107,9 +116,10 @@ async def create_comment(
             "id": comment.id,
             "content": comment.content,
             "author": current_user.username,  # el username sale del usuario autenticado
-            "created_at": comment.created_at.isoformat(),  # isoformat: la fecha como texto, porque JSON no tiene tipo fecha
+            # isoformat: la fecha como texto, porque JSON no tiene tipo fecha
+            "created_at": comment.created_at.isoformat(),
         },
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
     }
 
     # await: se envía antes de responder; es rápido, solo escribe en conexiones abiertas
@@ -146,7 +156,9 @@ async def update_comment(
     post_id: int,
     comment_id: int,
     body: CommentUpdate,
-    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra; el dueño se revisa adentro
+    current_user: User = Depends(
+        get_current_active_user
+    ),  # cualquier usuario autenticado entra; el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
 ):
     # 404 si no existe o es de otro post; 403 si no es tuyo y no eres admin
@@ -164,7 +176,9 @@ async def update_comment(
 async def delete_comment(
     post_id: int,
     comment_id: int,
-    current_user: User = Depends(get_current_active_user),  # cualquier usuario autenticado entra
+    current_user: User = Depends(
+        get_current_active_user
+    ),  # cualquier usuario autenticado entra
     db: AsyncSession = Depends(get_db),
 ):
     # las mismas reglas que en PUT

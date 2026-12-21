@@ -16,9 +16,7 @@ class CategoryRepository(BaseRepository[Category]):
 
     # busca por nombre exacto: el router lo usa para el 409
     async def get_by_name(self, name: str) -> Category | None:
-        result = await self.db.execute(
-            select(Category).where(Category.name == name)
-        )
+        result = await self.db.execute(select(Category).where(Category.name == name))
         # el objeto o None; falla si hubiera dos (el nombre es único)
         return result.scalar_one_or_none()
 

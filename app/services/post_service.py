@@ -35,7 +35,8 @@ class PostService:
         self.post_repo = PostRepository(db)
         self.tag_repo = TagRepository(db)
 
-    # carga los tags pedidos; si falta alguno, TagsNotFoundError con los ids que no existen
+    # carga los tags pedidos; si falta alguno, TagsNotFoundError con los ids que no
+    # existen
     async def _resolve_tags(self, tag_ids: list[int]) -> list[Tag]:
         tags = await self.tag_repo.get_by_ids(tag_ids)
         if len(tags) != len(tag_ids):

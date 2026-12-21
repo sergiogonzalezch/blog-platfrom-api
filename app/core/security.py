@@ -1,5 +1,5 @@
 # datetime y timedelta para la expiración; uuid4 para el id único del refresh token
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 # PyJWT firma y lee los tokens; pwdlib hashea passwords con bcrypt
@@ -29,7 +29,7 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     # copia el dict para no modificar el del que llama
     to_encode = data.copy()
     # expira en lo que diga expires_delta o, si no, en ACCESS_TOKEN_EXPIRE_MINUTES
-    expire = datetime.now(timezone.utc) + (
+    expire = datetime.now(UTC) + (
         expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
     )
     # exp lo valida PyJWT solo; type distingue access de refresh
@@ -43,7 +43,7 @@ def create_refresh_token(data: dict, expires_delta: timedelta | None = None) -> 
     # copia el dict para no modificar el del que llama
     to_encode = data.copy()
     # expira en REFRESH_TOKEN_EXPIRE_DAYS
-    expire = datetime.now(timezone.utc) + (
+    expire = datetime.now(UTC) + (
         expires_delta or timedelta(days=settings.refresh_token_expire_days)
     )
     # jti: id aleatorio, así dos refresh del mismo segundo nunca son el mismo string

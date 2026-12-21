@@ -1,5 +1,5 @@
 # datetime, timedelta y timezone para la expiración del refresh token
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 # errores HTTP; select para buscar tokens; la sesión async
 from fastapi import HTTPException, status
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 # settings para los días de vida del refresh token
 from app.core.config import settings
+
 # las funciones de bajo nivel de security.py
 from app.core.security import (
     create_access_token,
@@ -16,6 +17,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+
 # modelos, el repository de usuarios y el schema de registro
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
@@ -33,8 +35,9 @@ class AuthService:
     # fecha de expiración para la tabla refresh_tokens
     def _refresh_expires_at(self) -> datetime:
         # ahora en UTC más los días de vida del refresh token
-        expires = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
-        # sin zona horaria: la columna es TIMESTAMP WITHOUT TIME ZONE y asyncpg rechaza un datetime con zona
+        expires = datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days)
+        # sin zona horaria: la columna es TIMESTAMP WITHOUT TIME ZONE y asyncpg rechaza
+        # un datetime con zona
         return expires.replace(tzinfo=None)
 
     # registro: valida duplicados, hashea y crea
@@ -115,10 +118,11 @@ class AuthService:
         try:
             payload = decode_token(refresh_token_str)
         except Exception:
+            # from None: el 401 no arrastra el detalle interno del JWT
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid refresh token",
-            )
+            ) from None
 
         # un access token no sirve para renovar
         if payload.get("type") != "refresh":
@@ -132,7 +136,9 @@ class AuthService:
             select(RefreshToken).where(
                 # el string completo del JWT
                 RefreshToken.token == refresh_token_str,
-                RefreshToken.revoked == False,  # == False genera WHERE revoked = false en SQL
+                # .is_(False) genera WHERE revoked IS false; "not columna" lo
+                # evaluaría Python y la consulta quedaría WHERE false
+                RefreshToken.revoked.is_(False),
             )
         )
         # el registro o None
@@ -150,7 +156,13 @@ class AuthService:
         await self.db.commit()
 
         # carga al dueño del token
+        # sub puede faltar en un token mal formado: 401 en vez de un 500 en int()
         user_id = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid refresh token",
+            )
         user = await self.user_repo.get_by_id(int(user_id))
 
         # usuario borrado o desactivado: no hay tokens nuevos
@@ -188,7 +200,7 @@ class AuthService:
         result = await self.db.execute(
             select(RefreshToken).where(
                 RefreshToken.token == refresh_token_str,  # el string completo del JWT
-                RefreshToken.revoked == False,
+                RefreshToken.revoked.is_(False),
             )
         )
         # el registro o None

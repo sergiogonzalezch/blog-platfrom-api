@@ -4,12 +4,14 @@ Blog Platform API: Aplicación principal.
 
 # logging para ver los logger.info de los módulos (email, actividad, WebSocket)
 import logging
+
 # asynccontextmanager: convierte la función lifespan en un context manager
 from contextlib import asynccontextmanager
 
 # la app, el middleware de CORS y text() para escribir SQL crudo
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 # StaticFiles sirve la carpeta app/static (el cliente HTML de prueba)
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -17,10 +19,12 @@ from sqlalchemy import text
 # settings, el engine de PostgreSQL y las funciones del cliente Redis
 from app.core.config import settings
 from app.core.database import engine
-from app.core.redis import init_redis, close_redis
+from app.core.redis import close_redis, init_redis
+
 # el middleware de rate limiting (usa Redis) y el de timing
 from app.middleware.rate_limiter import RateLimitMiddleware
 from app.middleware.timing import TimingMiddleware
+
 # los routers: health es el nuevo (reemplaza el /health de la cápsula 02)
 from app.routers import auth, categories, comments, health, posts, tags, users, ws
 
@@ -57,7 +61,9 @@ async def lifespan(app: FastAPI):
 # crea la app con el título de settings y el lifespan de arriba
 app = FastAPI(
     title=settings.app_name,
-    description="API completa para una plataforma de blog con auth, real-time y caching.",
+    description=(
+        "API completa para una plataforma de blog con auth, real-time y caching."
+    ),
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -74,7 +80,8 @@ app.add_middleware(
 # registra el middleware: corre en cada request HTTP
 app.add_middleware(RateLimitMiddleware)
 
-# el último que se agrega es el más externo: así el tiempo incluye también el rate limiting
+# el último que se agrega es el más externo: así el tiempo incluye también el rate
+# limiting
 app.add_middleware(TimingMiddleware)
 
 # auth y users primero: así aparecen arriba en Swagger

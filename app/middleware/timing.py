@@ -15,6 +15,7 @@ class TimingMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         # tiempo transcurrido en milisegundos: endpoint, PostgreSQL y Redis, sin la red
         elapsed_ms = (time.perf_counter() - start) * 1000
-        # lo expone en un header para medir desde curl (Starlette lo manda en minúsculas)
+        # lo expone en un header para medir desde curl (Starlette lo manda en
+        # minúsculas)
         response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
         return response

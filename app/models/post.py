@@ -5,9 +5,11 @@ Modelo Post con status y relaciones completas.
 # enum para el status; datetime para published_at
 import enum
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 # tipos de columna, ForeignKey e Index para los índices de __table_args__
 from sqlalchemy import ForeignKey, Index, String, Text
+
 # las herramientas para declarar columnas y relaciones
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -15,9 +17,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base, TimestampMixin
 from app.models.tag import post_tags
 
+# solo para los type checkers: SQLAlchemy resuelve los nombres al correr
+# y un import real entre modelos sería circular
+if TYPE_CHECKING:
+    from app.models.category import Category
+    from app.models.comment import Comment
+    from app.models.tag import Tag
+    from app.models.user import User
+
 
 # los dos estados posibles de un post
-class PostStatus(str, enum.Enum):
+class PostStatus(enum.StrEnum):
     DRAFT = "draft"
     PUBLISHED = "published"
 
@@ -32,13 +42,16 @@ class Post(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(200))
     # slug único con índice: se usa en las URLs
     slug: Mapped[str] = mapped_column(
-        String(200), unique=True, index=True,
+        String(200),
+        unique=True,
+        index=True,
     )
     # Text: sin límite de largo para el cuerpo del post
     content: Mapped[str] = mapped_column(Text)
     # resumen opcional para los listados
     excerpt: Mapped[str | None] = mapped_column(
-        String(500), nullable=True,
+        String(500),
+        nullable=True,
     )
     # todo post nace como borrador
     status: Mapped[PostStatus] = mapped_column(
@@ -84,7 +97,8 @@ class Post(TimestampMixin, Base):
         # las FK: PostgreSQL no les crea índice solo, y los JOIN y los filtros las usan
         Index("ix_posts_author_id", "author_id"),
         Index("ix_posts_category_id", "category_id"),
-        # "publicados, más recientes primero"; también sirve para filtrar solo por status
+        # "publicados, más recientes primero"; también sirve para filtrar solo por
+        # status
         Index("ix_posts_status_created_at", "status", "created_at"),
     )
 

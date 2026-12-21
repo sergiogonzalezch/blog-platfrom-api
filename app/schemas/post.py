@@ -1,12 +1,12 @@
-# datetime y Enum de la librería estándar; las piezas de Pydantic
+# datetime y StrEnum de la librería estándar; las piezas de Pydantic
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 # los dos estados del post, como texto en el JSON
-class PostStatus(str, Enum):
+class PostStatus(StrEnum):
     DRAFT = "draft"
     PUBLISHED = "published"
 
@@ -22,7 +22,9 @@ class PostCreate(BaseModel):
 
 # editar: todo opcional; solo cambia lo que el cliente manda
 class PostUpdate(BaseModel):
-    title: str | None = Field(None, min_length=3, max_length=200)  # mismas reglas que al crear, pero opcionales
+    title: str | None = Field(
+        None, min_length=3, max_length=200
+    )  # mismas reglas que al crear, pero opcionales
     content: str | None = Field(None, min_length=10)
     status: PostStatus | None = None
     category_id: int | None = None

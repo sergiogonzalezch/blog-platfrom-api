@@ -1,14 +1,14 @@
 # func.count para contar; select para las queries
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
+
 # la sesión async y selectinload para cargar relaciones
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 # unique_slug para el slug; Post y Tag son los modelos
 from app.core.slugs import unique_slug
-from app.models.post import Post
+from app.models.post import Post, PostStatus
 from app.models.tag import Tag
-
 
 # los órdenes permitidos como datos: agregar uno es agregar una línea, no otro elif
 ORDER_BY = {
@@ -24,7 +24,7 @@ class PostRepository:
         self.db = db
 
     # la query base: cada post sale con sus cuatro relaciones cargadas
-    def _base_query(self):
+    def _base_query(self) -> Select[tuple[Post]]:
         return select(Post).options(
             # una query extra por relación, no una por post
             selectinload(Post.author),
@@ -35,9 +35,7 @@ class PostRepository:
 
     # un post por id, con todo cargado
     async def get_by_id(self, post_id: int) -> Post | None:
-        result = await self.db.execute(
-            self._base_query().where(Post.id == post_id)
-        )
+        result = await self.db.execute(self._base_query().where(Post.id == post_id))
         # el objeto o None
         return result.scalar_one_or_none()
 
@@ -86,7 +84,8 @@ class PostRepository:
         # paginación al final, después de filtrar y ordenar
         query = query.offset(skip).limit(limit)
 
-        # unique(): un objeto por post; obligatorio si algún día cargas tags con joinedload
+        # unique(): un objeto por post; obligatorio si algún día cargas tags con
+        # joinedload
         result = await self.db.execute(query)
         return list(result.scalars().unique().all())
 
@@ -155,8 +154,10 @@ class PostRepository:
             post.title = title
         if content is not None:
             post.content = content
-        if status is not None:  # status nuevo, si llegó
-            post.status = status
+        # status nuevo, si llegó: del texto al enum de la columna
+        if status is not None:
+            post.status = PostStatus(status)
+
         if category_id is not None:  # categoría nueva, si llegó
             post.category_id = category_id
         if tags is not None:  # reemplaza la lista completa de tags
@@ -168,7 +169,8 @@ class PostRepository:
 
     # relee un post recién escrito: columnas frescas (updated_at) y relaciones cargadas
     async def _reload(self, post_id: int) -> Post:
-        # populate_existing pisa el objeto del identity map; reemplaza al refresh() + otra query
+        # populate_existing pisa el objeto del identity map; reemplaza al refresh() +
+        # otra query
         result = await self.db.execute(
             self._base_query()
             .where(Post.id == post_id)

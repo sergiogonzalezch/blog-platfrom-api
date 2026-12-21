@@ -2,7 +2,7 @@
 # asyncio para el sleep; logging; datetime para el timestamp
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 # WebSocket: el tipo de cada conexión
 from fastapi import WebSocket
@@ -22,7 +22,9 @@ class NotificationManager:
 
     # arranca sin conexiones
     def __init__(self):
-        self.active_connections: dict[int, list[WebSocket]] = {}  # post_id -> lista de WebSockets suscritos a ese post
+        self.active_connections: dict[
+            int, list[WebSocket]
+        ] = {}  # post_id -> lista de WebSockets suscritos a ese post
 
     # acepta la conexión y la suscribe a un post
     async def connect(self, post_id: int, websocket: WebSocket):
@@ -43,12 +45,15 @@ class NotificationManager:
         )
 
         # mensaje de bienvenida: el cliente sabe que ya está suscrito
-        await websocket.send_json({
-            "type": "connection_established",
-            "post_id": post_id,
-            "message": f"Suscrito a notificaciones del post {post_id}",  # lo que muestra el cliente HTML
-            "timestamp": datetime.now(timezone.utc).isoformat(),  # la hora en UTC como texto
-        })
+        await websocket.send_json(
+            {
+                "type": "connection_established",
+                "post_id": post_id,
+                # lo que muestra el cliente HTML
+                "message": f"Suscrito a notificaciones del post {post_id}",
+                "timestamp": datetime.now(UTC).isoformat(),  # la hora en UTC como texto
+            }
+        )
 
     # quita una conexión de su post
     def disconnect(self, post_id: int, websocket: WebSocket):
@@ -101,7 +106,9 @@ class NotificationManager:
             "total_connections": sum(
                 len(conns) for conns in self.active_connections.values()
             ),
-            "posts_with_subscribers": len(self.active_connections),  # cuántos posts tienen al menos un suscriptor
+            "posts_with_subscribers": len(
+                self.active_connections
+            ),  # cuántos posts tienen al menos un suscriptor
             # el detalle por post
             "per_post": {
                 post_id: len(conns)
@@ -110,7 +117,8 @@ class NotificationManager:
         }
 
 
-# una sola instancia para toda la app: el router de ws y el de comments comparten la misma
+# una sola instancia para toda la app: el router de ws y el de comments comparten la
+# misma
 notification_manager = NotificationManager()
 
 

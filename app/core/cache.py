@@ -14,8 +14,11 @@ logger = logging.getLogger(__name__)
 async def cache_get(redis: aioredis.Redis, key: str) -> str | None:
     """Leer de cache. Retorna None si Redis falla."""
     try:
-        # el valor como str (decode_responses=True) o None
-        return await redis.get(key)
+        # redis-py tipa get() como bytes | str | None; con decode_responses=True
+        # llega str, pero si algún día cambia el cliente se decodifica aquí
+        value = await redis.get(key)
+        return value.decode() if isinstance(value, bytes) else value
+
     # Redis caído: avisa en el log y responde como cache miss
     except RedisError:
         logger.warning(f"Redis GET failed: {key}")

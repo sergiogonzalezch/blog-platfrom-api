@@ -1,0 +1,26 @@
+repos:
+  # Hooks oficiales de Ruff: lint con fix y luego format (misma versión que uv.lock)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # mypy en su propio entorno aislado: no ve tu .venv, así que le das las librerías
+  # que importa tu código (las mismas versiones mínimas que pyproject.toml)
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.5.0
+    hooks:
+      - id: mypy
+        # Solo app/, igual que mypy app/
+        files: ^app/
+        additional_dependencies:
+          - fastapi>=0.168.2
+          - pydantic-settings>=2.16.4
+          - sqlalchemy[asyncio]>=2.0.54,<2.1
+          - redis>=8.2.1
+          - pyjwt>=2.15.1
+          - pwdlib[bcrypt]>=0.4.2
+        # Que use la misma configuración del proyecto (incluido el plugin de pydantic)
+        args: [--config-file=pyproject.toml]

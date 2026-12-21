@@ -3,32 +3,50 @@ import json
 
 # piezas de FastAPI y la sesión async
 from fastapi import APIRouter, Depends, HTTPException, status
+
 # Redis para el tipo de la dependency
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # los helpers con fallback y la dependency de Redis
 from app.core.cache import cache_get, cache_set
-from app.core.redis import get_redis
 
 # sesión, las dependencies de auth y los helpers de 404 y 403
 from app.core.database import get_db
-from app.dependencies.auth import get_current_active_user, get_optional_user, require_role
+from app.core.redis import get_redis
+from app.dependencies.auth import (
+    get_current_active_user,
+    get_optional_user,
+    require_role,
+)
 from app.dependencies.common import check_ownership, get_or_404
+
 # filtros y paginación de la cápsula 04
 from app.dependencies.filters import PostFilterParams
 from app.dependencies.pagination import PaginationParams
+
 # modelo, repository, schemas y el service con la lógica de escritura
+from app.models.post import Post
 from app.models.user import User
 from app.repositories.post_repository import PostRepository
-from app.schemas.post import PostCreate, PostListResponse, PostResponse, PostStatus, PostUpdate
-from app.services.post_service import PostService, TagsNotFoundError, post_detail_cache_key
+from app.schemas.post import (
+    PostCreate,
+    PostListResponse,
+    PostResponse,
+    PostStatus,
+    PostUpdate,
+)
+from app.services.post_service import (
+    PostService,
+    TagsNotFoundError,
+    post_detail_cache_key,
+)
 
 # todas las rutas de este archivo empiezan con /posts
 router = APIRouter(prefix="/posts", tags=["Posts"])
 
 # vida de cada tipo de cache, en segundos
-POST_CACHE_TTL = 300      # 5 minutos: un post cambia poco
+POST_CACHE_TTL = 300  # 5 minutos: un post cambia poco
 POST_LIST_CACHE_TTL = 120  # 2 minutos: la lista cambia cuando cambia cualquier post
 
 
@@ -40,10 +58,16 @@ def _build_post_list_item(post) -> dict:
         "title": post.title,
         "status": post.status,
         "author_id": post.author_id,
-        "author_name": post.author.username if post.author else None,  # nombre del autor desde la relación cargada
-        "category_name": post.category.name if post.category else None,  # nombre de la categoría, o None
+        "author_name": post.author.username
+        if post.author
+        else None,  # nombre del autor desde la relación cargada
+        "category_name": post.category.name
+        if post.category
+        else None,  # nombre de la categoría, o None
         "tags": [tag.name for tag in post.tags],  # solo los nombres de los tags
-        "comment_count": len(post.comments),  # cuenta la lista ya cargada; no hace otra query
+        "comment_count": len(
+            post.comments
+        ),  # cuenta la lista ya cargada; no hace otra query
         "created_at": post.created_at,
     }
 
@@ -59,7 +83,8 @@ def _build_post_response(post) -> dict:
 
 
 # un borrador solo lo ven su autor y los admin
-def _can_see_draft(post, user) -> bool:
+def _can_see_draft(post: Post, user: User | None) -> bool:
+
     # anónimo: nunca
     if user is None:
         return False
@@ -76,11 +101,13 @@ def _tags_not_found(error: TagsNotFoundError) -> HTTPException:
 @router.get("", response_model=list[PostListResponse])
 async def list_posts(
     pagination: PaginationParams = Depends(),  # ?skip y ?limit
-    filters: PostFilterParams = Depends(),  # ?category_id, ?tag, ?author_id, ?search, ?order_by
+    # ?category_id, ?tag, ?author_id, ?search, ?order_by
+    filters: PostFilterParams = Depends(),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),  # el cliente compartido
 ):
-    # la key lleva TODOS los parámetros: cada combinación tiene su propio cache (el status no, siempre es published)
+    # la key lleva TODOS los parámetros: cada combinación tiene su propio cache (el
+    # status no, siempre es published)
     cache_key = (
         f"posts:list:page:{pagination.skip}:limit:{pagination.limit}"
         f":cat:{filters.category_id or 'all'}"
@@ -98,7 +125,8 @@ async def list_posts(
     posts = await repo.get_all(
         skip=pagination.skip,
         limit=pagination.limit,
-        status=PostStatus.PUBLISHED,  # público: solo publicados; un borrador nunca sale en el listado
+        # público: solo publicados; un borrador nunca sale en el listado
+        status=PostStatus.PUBLISHED,
         category_id=filters.category_id,
         tag=filters.tag,
         author_id=filters.author_id,
@@ -166,7 +194,7 @@ async def create_post(
     try:
         post = await service.create_post(body, current_user.id)
     except TagsNotFoundError as error:
-        raise _tags_not_found(error)
+        raise _tags_not_found(error) from error
     # el router solo traduce el resultado a la respuesta HTTP
     return _build_post_response(post)
 
@@ -189,7 +217,8 @@ async def update_post(
     try:
         updated = await service.update_post(post, body)
     except TagsNotFoundError as error:
-        raise _tags_not_found(error)
+        raise _tags_not_found(error) from error
+
     return _build_post_response(updated)
 
 

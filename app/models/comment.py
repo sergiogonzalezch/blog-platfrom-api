@@ -3,12 +3,21 @@ Modelo Comment.
 """
 
 # Text para el contenido, ForeignKey para las dos relaciones e Index para sus índices
+from typing import TYPE_CHECKING
+
 from sqlalchemy import ForeignKey, Index, Text
+
 # las herramientas para declarar columnas y relaciones
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 # Base registra la tabla; el mixin agrega los timestamps
 from app.core.database import Base, TimestampMixin
+
+# solo para los type checkers: SQLAlchemy resuelve los nombres al correr
+# y un import real entre modelos sería circular
+if TYPE_CHECKING:
+    from app.models.post import Post
+    from app.models.user import User
 
 
 # un comentario es una fila de la tabla comments
@@ -39,7 +48,8 @@ class Comment(TimestampMixin, Base):
         back_populates="comments",
     )
 
-    # las dos FK: listar comentarios de un post y de un usuario (y el borrado en cascada)
+    # las dos FK: listar comentarios de un post y de un usuario (y el borrado en
+    # cascada)
     __table_args__ = (
         Index("ix_comments_post_id", "post_id"),
         Index("ix_comments_user_id", "user_id"),

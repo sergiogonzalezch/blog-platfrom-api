@@ -8,10 +8,12 @@ import redis.asyncio as aioredis
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
+
 # la clase base para middlewares que reciben cada request HTTP
 from starlette.middleware.base import BaseHTTPMiddleware
 
-# el módulo de redis.py: se lee redis_client en cada request (ya inicializado por el lifespan)
+# el módulo de redis.py: se lee redis_client en cada request (ya inicializado por el
+# lifespan)
 from app.core import redis as core_redis
 
 # un logger con el nombre del módulo
@@ -19,7 +21,10 @@ logger = logging.getLogger(__name__)
 
 # límites especiales por prefijo de path: requests por ventana de segundos
 RATE_LIMITS: dict[str, dict[str, int]] = {
-    "/auth/token": {"limit": 5, "window": 300},  # 5 logins cada 5 minutos: frena fuerza bruta
+    "/auth/token": {
+        "limit": 5,
+        "window": 300,
+    },  # 5 logins cada 5 minutos: frena fuerza bruta
     "/auth/register": {"limit": 3, "window": 3600},  # 3 registros por hora: frena spam
 }
 
@@ -55,11 +60,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if redis is None:
             return await call_next(request)
 
-        client_ip = request.client.host if request.client else "unknown"  # IP del cliente
+        client_ip = (
+            request.client.host if request.client else "unknown"
+        )  # IP del cliente
         limit, window = _get_rate_config(path)  # límite y ventana de este path
         # la ventana fija: el número de ventana cambia cada window segundos
         current_window = int(time.time()) // window
-        # una key por IP, path y ventana: al cambiar la ventana, el conteo arranca de cero
+        # una key por IP, path y ventana: al cambiar la ventana, el conteo arranca de
+        # cero
         key = f"ratelimit:{client_ip}:{path}:{current_window}"
 
         try:

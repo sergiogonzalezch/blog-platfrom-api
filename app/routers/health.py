@@ -1,9 +1,13 @@
 # app/routers/health.py
-# el cliente, router, la respuesta con status propio y la excepción de Redis
+# Any para los valores de cada servicio; el cliente, router, la respuesta con status
+# propio y la excepción de Redis
+from typing import Any
+
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
+
 # text() para el SELECT 1 y la sesión async
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,9 +27,11 @@ async def health_check(
     redis: aioredis.Redis = Depends(get_redis),  # el cliente compartido de Redis
 ):
     # arranca optimista; cada servicio caído lo cambia a degraded
-    health = {
+    # (services tipado aparte: mypy infería el dict como Collection[str])
+    services: dict[str, dict[str, Any]] = {}
+    health: dict[str, Any] = {
         "status": "healthy",
-        "services": {},  # un dict por servicio
+        "services": services,  # un dict por servicio
     }
 
     # Revisa PostgreSQL
@@ -33,10 +39,10 @@ async def health_check(
         # la consulta más barata posible
         await db.execute(text("SELECT 1"))
         # respondió: up
-        health["services"]["database"] = {"status": "up"}
+        services["database"] = {"status": "up"}
     except Exception as e:
         # falló: down, con los primeros 100 caracteres del error
-        health["services"]["database"] = {
+        services["database"] = {
             "status": "down",
             "error": str(e)[:100],
         }
@@ -49,13 +55,15 @@ async def health_check(
         await redis.ping()
         # INFO memory: cuánta memoria usa Redis
         info = await redis.info(section="memory")
-        health["services"]["redis"] = {
+        services["redis"] = {
             "status": "up",
-            "used_memory_human": info.get("used_memory_human", "unknown"),  # p. ej. "1.23M"
+            "used_memory_human": info.get(
+                "used_memory_human", "unknown"
+            ),  # p. ej. "1.23M"
         }
     # Redis no responde: down
     except RedisError as e:
-        health["services"]["redis"] = {
+        services["redis"] = {
             "status": "down",
             "error": str(e)[:100],
         }

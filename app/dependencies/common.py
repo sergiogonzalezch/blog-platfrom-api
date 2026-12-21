@@ -17,7 +17,9 @@ def get_or_404(obj, detail: str = "Resource not found"):
 
 
 # corta el request con 403 si quien pide no es el dueño ni admin
-def check_ownership(resource_owner_id: int, current_user, resource_name: str = "resource") -> None:
+def check_ownership(
+    resource_owner_id: int, current_user, resource_name: str = "resource"
+) -> None:
     """Verifica que el usuario actual es dueño del recurso o es admin."""
     # la misma regla para cualquier recurso con dueño: posts, comentarios...
     if resource_owner_id != current_user.id and current_user.role != "admin":

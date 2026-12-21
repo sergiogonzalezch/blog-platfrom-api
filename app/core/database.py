@@ -7,23 +7,27 @@ from datetime import datetime
 
 # func.now() se traduce al NOW() de PostgreSQL
 from sqlalchemy import func
-# AsyncSession: la sesión async; async_sessionmaker: la fábrica; create_async_engine: el pool de conexiones
+
+# AsyncSession: la sesión async; async_sessionmaker: la fábrica; create_async_engine: el
+# pool de conexiones
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+
 # Mapped y mapped_column declaran columnas con tipo, ahora también en el mixin
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # la URL de la base sale de settings, nunca escrita en el código
 from app.core.config import settings
 
-
-# el engine guarda el pool de conexiones a PostgreSQL (una sola instancia para toda la app)
+# el engine guarda el pool de conexiones a PostgreSQL (una sola instancia para toda la
+# app)
 engine = create_async_engine(
     settings.database_url,
-    # con DEBUG=true imprime cada query SQL: solo para diagnosticar (N+1), luego vuelve a false
+    # con DEBUG=true imprime cada query SQL: solo para diagnosticar (N+1), luego vuelve
+    # a false
     echo=settings.debug,
     # 20 conexiones fijas más 10 extra en picos de carga
     pool_size=20,
@@ -70,7 +74,8 @@ async def get_db():
             yield session
             # el endpoint terminó sin errores: guarda todos los cambios de una vez
             await session.commit()
-        # hubo una excepción: deshace todo y la deja subir para que FastAPI responda el error
+        # hubo una excepción: deshace todo y la deja subir para que FastAPI responda el
+        # error
         except Exception:
             await session.rollback()
             raise

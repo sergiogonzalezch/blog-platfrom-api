@@ -6,7 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # crear: solo el texto; el post viene en la URL
 class CommentCreate(BaseModel):
-    content: str = Field(min_length=1, max_length=2000)  # ni vacío ni más de 2000 caracteres
+    content: str = Field(
+        min_length=1, max_length=2000
+    )  # ni vacío ni más de 2000 caracteres
 
 
 # editar: las mismas reglas
@@ -24,7 +26,9 @@ class CommentResponse(BaseModel):
     content: str
     post_id: int
     user_id: int
-    author_name: str | None = None  # no está en la tabla: lo arma el router desde la relación author
+    author_name: str | None = (
+        None  # no está en la tabla: lo arma el router desde la relación author
+    )
     # fechas de creación y última edición
     created_at: datetime
     updated_at: datetime

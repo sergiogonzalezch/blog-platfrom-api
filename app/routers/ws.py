@@ -2,10 +2,11 @@
 # logging para registrar desconexiones
 import logging
 
-# piezas de FastAPI para WebSockets; status trae los códigos de cierre
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 # PyJWT para validar el token
 import jwt
+
+# piezas de FastAPI para WebSockets; status trae los códigos de cierre
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
 # la clave para verificar la firma y el manager compartido
 from app.core.config import settings
@@ -32,7 +33,8 @@ def verify_ws_token(token: str) -> dict | None:
             settings.secret_key,  # la misma clave que firmó el token
             algorithms=[settings.algorithm],
         )
-        # sin sub no sabemos quién es; y solo un access token abre el socket (un refresh, no)
+        # sin sub no sabemos quién es; y solo un access token abre el socket (un
+        # refresh, no)
         user_id = payload.get("sub")
         if user_id is None or payload.get("type") != "access":
             return None
@@ -83,20 +85,29 @@ async def websocket_post_notifications(
     # escucha mensajes del cliente hasta que se desconecte
     try:
         while True:
-            data = await websocket.receive_text()  # espera el siguiente mensaje de texto
+            data = (
+                await websocket.receive_text()
+            )  # espera el siguiente mensaje de texto
 
             # ping: responde cuántos hay suscritos a este post
             if data == "ping":
-                await websocket.send_json({
-                    "type": "pong",
-                    "subscribers": notification_manager.get_subscriber_count(post_id),
-                })
+                await websocket.send_json(
+                    {
+                        "type": "pong",
+                        "subscribers": notification_manager.get_subscriber_count(
+                            post_id
+                        ),
+                    }
+                )
             # stats: el resumen de todas las conexiones
             elif data == "stats":
-                await websocket.send_json({
-                    "type": "stats",
-                    **notification_manager.get_all_stats(),  # ** mezcla las claves del dict dentro del mensaje
-                })
+                await websocket.send_json(
+                    {
+                        "type": "stats",
+                        # ** mezcla las claves del dict dentro del mensaje
+                        **notification_manager.get_all_stats(),
+                    }
+                )
 
     # el cliente cerró: lo quita de la lista y lo registra
     except WebSocketDisconnect:

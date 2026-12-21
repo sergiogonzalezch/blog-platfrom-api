@@ -6,8 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # lo que el cliente manda al crear una categoría
 class CategoryCreate(BaseModel):
-    name: str = Field(min_length=2, max_length=50)  # obligatorio, entre 2 y 50 caracteres
-    description: str | None = Field(None, max_length=200)  # opcional; si viene, máximo 200 caracteres
+    name: str = Field(
+        min_length=2, max_length=50
+    )  # obligatorio, entre 2 y 50 caracteres
+    description: str | None = Field(
+        None, max_length=200
+    )  # opcional; si viene, máximo 200 caracteres
 
 
 # lo que la API devuelve

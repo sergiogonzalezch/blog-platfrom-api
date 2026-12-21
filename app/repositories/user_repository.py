@@ -15,17 +15,13 @@ class UserRepository(BaseRepository[User]):
 
     # busca por email: lo usan el login y el registro
     async def get_by_email(self, email: str) -> User | None:
-        result = await self.db.execute(
-            select(User).where(User.email == email)
-        )
+        result = await self.db.execute(select(User).where(User.email == email))
         # el objeto o None
         return result.scalar_one_or_none()
 
     # busca por username: lo usa el registro para el 409
     async def get_by_username(self, username: str) -> User | None:
-        result = await self.db.execute(
-            select(User).where(User.username == username)
-        )
+        result = await self.db.execute(select(User).where(User.username == username))
         # el objeto o None
         return result.scalar_one_or_none()
 

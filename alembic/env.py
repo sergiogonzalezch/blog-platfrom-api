@@ -1,4 +1,5 @@
-# alembic/env.py: Alembic ejecuta este archivo en cada comando (revision, upgrade, current...)
+# alembic/env.py: Alembic ejecuta este archivo en cada comando (revision, upgrade,
+# current...)
 """
 Alembic env.py: Configurado para async SQLAlchemy.
 """
@@ -14,7 +15,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 # la URL real y la Base con el metadata de todas las tablas
 from app.core.config import settings
 from app.core.database import Base
-from app.models import *  # noqa: F401, F403: Importa todos los modelos
+
+# importa todos los modelos para que registren sus tablas en Base.metadata
+from app.models import *  # noqa: F403
 
 # inyecta la URL de .env en la config de Alembic
 config = context.config
@@ -35,7 +38,8 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
-        literal_binds=True,  # escribe los valores dentro del SQL en vez de usar parámetros
+        # escribe los valores dentro del SQL en vez de usar parámetros
+        literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
 

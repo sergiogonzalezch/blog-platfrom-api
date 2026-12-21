@@ -1,7 +1,9 @@
 [project]
 name = "blog-platform-api"
-version = "0.1.0"
+version = "1.0.0"
+description = "Blog Platform REST API: Backend Python Developer Bootcamp"
 requires-python = ">=3.12"
+
 dependencies = [
     "aiofiles>=25.1.0",
     "alembic>=1.20.1",
@@ -16,3 +18,59 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.54,<2.1",
     "uvicorn[standard]>=0.58.0",
 ]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+]
+
+# Ruff: versión de Python, largo de línea y reglas
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+# Migraciones autogeneradas por Alembic (extend-exclude suma a la lista por defecto)
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+# "app" es código propio: tercer grupo de imports
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+# hay una carpeta alembic/ en la raíz: sin esto Ruff toma la librería como propia
+known-third-party = ["alembic"]
+
+# Depends()/Query()... en los defaults son el patrón de FastAPI, no el bug de B008
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "app.dependencies.auth.require_role",
+]
+
+# mypy: chequeo moderado, no estricto
+[tool.mypy]
+python_version = "3.12"
+# el plugin le enseña a mypy que Settings() lee sus campos del .env
+plugins = ["pydantic.mypy"]
+strict = false
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+check_untyped_defs = true
+
+# Sin override para app.models: los imports bajo TYPE_CHECKING le dan a mypy los
+# nombres de las relaciones. Sin override para asyncpg: app/ no lo importa
+# (lo usa SQLAlchemy por dentro) y warn_unused_configs lo marcaría.
+
+# pytest: dónde están los tests y modo async automático
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

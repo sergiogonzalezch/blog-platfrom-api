@@ -4,15 +4,21 @@ Modelo Tag y tabla de asociación post_tags.
 
 # datetime para created_at
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 # Column y Table para la tabla intermedia; el resto para las columnas
-from sqlalchemy import Column, Table, ForeignKey, String, func
+from sqlalchemy import Column, ForeignKey, String, Table, func
+
 # las herramientas para declarar columnas y relaciones
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 # Base guarda el metadata donde se registra la tabla
 from app.core.database import Base
 
+# solo para los type checkers: SQLAlchemy resuelve los nombres al correr
+# y un import real entre modelos sería circular
+if TYPE_CHECKING:
+    from app.models.post import Post
 
 # tabla intermedia sin clase: solo une un post con un tag
 post_tags = Table(
@@ -33,11 +39,14 @@ class Tag(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # nombre visible, sin repetidos
     name: Mapped[str] = mapped_column(
-        String(50), unique=True,
+        String(50),
+        unique=True,
     )
     # versión para URL, única y con índice
     slug: Mapped[str] = mapped_column(
-        String(50), unique=True, index=True,
+        String(50),
+        unique=True,
+        index=True,
     )
     # fecha de creación, la pone PostgreSQL
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

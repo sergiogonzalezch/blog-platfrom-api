@@ -16,15 +16,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # pwdlib con bcrypt para hashear los passwords de prueba
 from pwdlib import PasswordHash
 from pwdlib.hashers.bcrypt import BcryptHasher
+
 # select para revisar si ya hay datos
 from sqlalchemy import select
 
 # la fábrica de sesiones, el engine y los modelos que se van a llenar
 from app.core.database import async_session_factory, engine
-from app.models.user import User, UserRole
 from app.models.category import Category
 from app.models.tag import Tag
-
+from app.models.user import User, UserRole
 
 # el hasher de passwords: solo bcrypt
 pwd_context = PasswordHash((BcryptHasher(),))
@@ -35,7 +35,9 @@ USERS = [
     {
         "email": "admin@blogplatform.com",
         "username": "admin",
-        "hashed_password": pwd_context.hash("admin123"),  # se hashea aquí: en la base nunca queda el texto plano
+        "hashed_password": pwd_context.hash(
+            "admin123"
+        ),  # se hashea aquí: en la base nunca queda el texto plano
         "role": UserRole.ADMIN,
         "is_active": True,
     },
@@ -57,11 +59,31 @@ USERS = [
 
 # cinco categorías con su slug ya calculado
 CATEGORIES = [
-    {"name": "Technology", "slug": "technology", "description": "Posts about software, hardware, and tech trends"},
-    {"name": "Python", "slug": "python", "description": "Everything Python: tips, tutorials, libraries"},
-    {"name": "Web Development", "slug": "web-development", "description": "Frontend, backend, and full-stack topics"},
-    {"name": "Data Science", "slug": "data-science", "description": "ML, AI, analytics, and data engineering"},
-    {"name": "DevOps", "slug": "devops", "description": "CI/CD, containers, infrastructure, monitoring"},
+    {
+        "name": "Technology",
+        "slug": "technology",
+        "description": "Posts about software, hardware, and tech trends",
+    },
+    {
+        "name": "Python",
+        "slug": "python",
+        "description": "Everything Python: tips, tutorials, libraries",
+    },
+    {
+        "name": "Web Development",
+        "slug": "web-development",
+        "description": "Frontend, backend, and full-stack topics",
+    },
+    {
+        "name": "Data Science",
+        "slug": "data-science",
+        "description": "ML, AI, analytics, and data engineering",
+    },
+    {
+        "name": "DevOps",
+        "slug": "devops",
+        "description": "CI/CD, containers, infrastructure, monitoring",
+    },
 ]
 
 # diez tags con su slug
@@ -87,7 +109,9 @@ async def seed():
         # si ya hay usuarios, no duplica nada y sale
         if result.scalar_one_or_none():
             print("⚠ Database already has data. Skipping seed.")
-            print("  To re-seed, drop and recreate the DB, then run alembic upgrade head.")
+            print(
+                "  To re-seed, drop and recreate the DB, then run alembic upgrade head."
+            )
             return
 
         # Crea los usuarios
@@ -96,7 +120,9 @@ async def seed():
             user = User(**user_data)
             # add solo los agrega a la sesión: nada se escribe hasta el commit
             session.add(user)
-        print(f"✓ Created {len(USERS)} users")  # confirma en la terminal cuántos se agregaron
+        print(
+            f"✓ Created {len(USERS)} users"
+        )  # confirma en la terminal cuántos se agregaron
 
         # Crea las categorías
         # lo mismo para las categorías
@@ -114,7 +140,9 @@ async def seed():
 
         # escribe todo en PostgreSQL de una vez
         await session.commit()
-        print("\n✓ Seed completed successfully!")  # solo se imprime si el commit no falló
+        print(
+            "\n✓ Seed completed successfully!"
+        )  # solo se imprime si el commit no falló
         # imprime las cuentas de prueba para usarlas en las siguientes cápsulas
         print("\nTest accounts:")
         print("  admin@blogplatform.com / admin123  (role: admin)")
@@ -127,7 +155,9 @@ async def main():
     try:
         await seed()
     finally:
-        await engine.dispose()  # devuelve las conexiones antes de que el loop de asyncio se cierre
+        await (
+            engine.dispose()
+        )  # devuelve las conexiones antes de que el loop de asyncio se cierre
 
 
 # solo corre al ejecutarlo como script (python -m scripts.seed)

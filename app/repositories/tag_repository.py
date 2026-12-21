@@ -19,17 +19,13 @@ class TagRepository(BaseRepository[Tag]):
         # lista vacía: ni siquiera va a la base
         if not tag_ids:
             return []
-        result = await self.db.execute(
-            select(Tag).where(Tag.id.in_(tag_ids))
-        )
+        result = await self.db.execute(select(Tag).where(Tag.id.in_(tag_ids)))
         # solo devuelve los que existen; el service compara cuántos pidió
         return list(result.scalars().all())
 
     # busca por nombre exacto: el router lo usa para el 409
     async def get_by_name(self, name: str) -> Tag | None:
-        result = await self.db.execute(
-            select(Tag).where(Tag.name == name)
-        )
+        result = await self.db.execute(select(Tag).where(Tag.name == name))
         # el objeto o None
         return result.scalar_one_or_none()
 

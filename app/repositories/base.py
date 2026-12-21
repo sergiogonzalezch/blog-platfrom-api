@@ -1,26 +1,27 @@
 # app/repositories/base.py
-# Generic y TypeVar: un repository que sirve para cualquier modelo
-from typing import Any, Generic, TypeVar
+# Any para el orden; el genérico usa la sintaxis de Python 3.12 (PEP 695)
+from typing import Any
 
 # select para las queries y la sesión async
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import Base
 
-# ModelType: cualquier clase que herede de Base
-ModelType = TypeVar("ModelType", bound=Base)
-
 
 # el CRUD genérico; solo para modelos cuyas respuestas no necesitan relaciones
 # (db.get no hace selectinload: PostRepository y CommentRepository tienen el suyo)
-class BaseRepository(Generic[ModelType]):
+# [ModelType: Base]: ModelType es cualquier clase que herede de Base
+class BaseRepository[ModelType: Base]:
     # guarda qué modelo maneja, la sesión y el orden de los listados
     def __init__(self, model: type[ModelType], db: AsyncSession, order_by: Any = None):
         self.model = model
         self.db = db
-        # sin orden explícito la paginación podría repetir o saltar filas: por default, el id
-        self.order_by = order_by if order_by is not None else model.id
+        # sin orden explícito la paginación podría repetir o saltar filas; por
+        # default, la PK (inspect la lee del mapper: Base no declara un id)
+        self.order_by = (
+            order_by if order_by is not None else inspect(model).primary_key[0]
+        )
 
     # buscar por PK: db.get usa el identity map antes de ir a la base
     async def get_by_id(self, id: int) -> ModelType | None:
@@ -33,7 +34,7 @@ class BaseRepository(Generic[ModelType]):
         )
         return list(result.scalars().all())
 
-    # guardar: agregar, confirmar y recargar (para tener el id y los defaults de la base)
+    # guardar: agregar, confirmar y recargar (para tener el id y los defaults)
     async def save(self, obj: ModelType) -> ModelType:
         self.db.add(obj)
         await self.db.commit()

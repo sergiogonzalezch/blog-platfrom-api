@@ -1,5 +1,6 @@
 # func.count para contar; select para las queries
 from sqlalchemy import func, select
+
 # la sesión async y selectinload para cargar relaciones
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -49,9 +50,7 @@ class CommentRepository:
         return result.scalar_one()
 
     # crea un comentario
-    async def create(
-        self, content: str, post_id: int, user_id: int
-    ) -> Comment:
+    async def create(self, content: str, post_id: int, user_id: int) -> Comment:
         # arma el objeto con sus tres campos
         comment = Comment(
             content=content,
@@ -61,7 +60,8 @@ class CommentRepository:
         # agrega y guarda
         self.db.add(comment)
         await self.db.commit()
-        # vuelve a leerlo con el autor cargado (sin esto, comment.author daría MissingGreenlet)
+        # vuelve a leerlo con el autor cargado (sin esto, comment.author daría
+        # MissingGreenlet)
         return await self._reload(comment.id)
 
     # cambia el texto, guarda y recarga
@@ -77,7 +77,8 @@ class CommentRepository:
             select(Comment)
             .options(selectinload(Comment.author))
             .where(Comment.id == comment_id)
-            # populate_existing: pisa el objeto del identity map con lo que hay en la base
+            # populate_existing: pisa el objeto del identity map con lo que hay en la
+            # base
             .execution_options(populate_existing=True)
         )
         # el comentario listo para la respuesta

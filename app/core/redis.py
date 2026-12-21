@@ -8,7 +8,6 @@ from redis.asyncio import Redis
 # la URL de Redis sale de settings
 from app.core.config import settings
 
-
 # el cliente global: None hasta que el lifespan lo inicializa
 redis_client: Redis | None = None
 
