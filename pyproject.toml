@@ -71,6 +71,13 @@ check_untyped_defs = true
 # (lo usa SQLAlchemy por dentro) y warn_unused_configs lo marcaría.
 
 # pytest: dónde están los tests y modo async automático
+# (equivale a un pytest.ini; se usa uno de los dos, no ambos)
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# los tests async corren solos, sin @pytest.mark.asyncio
 asyncio_mode = "auto"
+# los fixtures async usan el event loop de cada test (sin esto, pytest-asyncio avisa)
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+
