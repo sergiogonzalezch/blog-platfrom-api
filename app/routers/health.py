@@ -17,7 +17,7 @@ from app.core.database import get_db
 from app.core.redis import get_redis
 
 # sin prefix: la ruta es /health
-router = APIRouter(tags=["Health"])
+router = APIRouter(tags=["system"])
 
 
 # GET /health: el estado de los dos servicios
@@ -26,6 +26,12 @@ async def health_check(
     db: AsyncSession = Depends(get_db),  # una sesión de PostgreSQL
     redis: aioredis.Redis = Depends(get_redis),  # el cliente compartido de Redis
 ):
+    """
+    Check PostgreSQL and Redis.
+
+    Returns 200 with `healthy` when both respond, or 503 with `degraded` and the
+    error of the service that is down.
+    """
     # arranca optimista; cada servicio caído lo cambia a degraded
     # (services tipado aparte: mypy infería el dict como Collection[str])
     services: dict[str, dict[str, Any]] = {}

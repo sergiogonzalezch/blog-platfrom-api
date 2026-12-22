@@ -25,6 +25,11 @@ class PostRepository:
 
     # la query base: cada post sale con sus cuatro relaciones cargadas
     def _base_query(self) -> Select[tuple[Post]]:
+        # selectinload en las colecciones (tags M2M, comments O2M): con joinedload el
+        # JOIN devolvería una fila por cada combinación tag x comentario de cada post
+        # (producto cartesiano). En author y category (many-to-one) joinedload no
+        # multiplicaría filas; se deja selectinload para usar una sola estrategia y
+        # no depender de .unique()
         return select(Post).options(
             # una query extra por relación, no una por post
             selectinload(Post.author),
@@ -51,6 +56,15 @@ class PostRepository:
         search: str | None = None,  # texto a buscar en título y contenido
         order_by: str = "newest",
     ) -> list[Post]:
+        """
+        Retrieve posts with optional filtering, ordering and pagination.
+
+        Returns posts with eager-loaded relationships (author, category, tags,
+        comments), so callers can read them without extra queries or lazy loads.
+        Without a status filter it returns drafts too: public callers must pass
+        status=PUBLISHED. Results are ordered by created_at descending unless
+        order_by is "oldest"; unknown values fall back to "newest".
+        """
         # arranca de la query base y le va sumando un WHERE por filtro
         query = self._base_query()
 

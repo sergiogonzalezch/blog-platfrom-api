@@ -151,7 +151,9 @@ class AuthService:
                 detail="Refresh token not found or revoked",
             )
 
-        # rotación: este refresh ya no se puede volver a usar
+        # rotación: el refresh vale REFRESH_TOKEN_EXPIRE_DAYS (7) para no pedir login
+        # cada 30 minutos, pero se revoca al usarlo: un refresh robado sirve a lo sumo
+        # una vez, y quien lo use primero deja inválida la copia del otro
         db_token.revoked = True
         await self.db.commit()
 

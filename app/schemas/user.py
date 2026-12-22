@@ -14,11 +14,25 @@ class UserRole(StrEnum):
 
 # registro: lo que manda el cliente en la cápsula 05
 class UserCreate(BaseModel):
-    email: str = Field(min_length=5, max_length=255)  # validación mínima de largo
-    username: str = Field(min_length=3, max_length=100)
+    email: str = Field(
+        min_length=5,
+        max_length=255,  # validación mínima de largo
+        description="Email used to log in (the username field of POST /auth/token)",
+        examples=["jane@example.com"],
+    )
+    username: str = Field(
+        min_length=3,
+        max_length=100,
+        description="Public name shown as the author of posts and comments",
+        examples=["janedoe"],
+    )
+    # el password en texto plano solo vive en el request; se hashea antes de guardar
     password: str = Field(
-        min_length=8, max_length=128
-    )  # el password en texto plano solo vive en el request; se hashea antes de guardar
+        min_length=8,
+        max_length=128,
+        description="Password, between 8 and 128 characters",
+        examples=["s3cure-pass"],
+    )
 
 
 # edición de perfil: todo opcional

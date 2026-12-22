@@ -33,7 +33,7 @@ from app.schemas.user import UserResponse, UserUpdate
 # request
 router = APIRouter(
     prefix="/users",
-    tags=["Users"],
+    tags=["users"],
     dependencies=[Depends(get_current_active_user)],
 )
 
@@ -49,6 +49,7 @@ async def get_me(
     ),  # el token se valida siempre, con o sin cache
     redis: Redis = Depends(get_redis),
 ):
+    """Get the profile of the authenticated user (cached for 10 minutes)."""
     # una key por usuario
     cache_key = f"user:{current_user.id}:profile"
 
@@ -75,6 +76,11 @@ async def update_me(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),  # para invalidar el perfil cacheado
 ):
+    """
+    Update the username and/or email of the authenticated user.
+
+    Returns 409 if the new email or username belongs to another account.
+    """
     # solo los campos que el cliente mandó
     update_data = body.model_dump(exclude_unset=True)
     # body vacío: no hay nada que cambiar
@@ -124,6 +130,11 @@ async def list_my_posts(
     ),  # solo los posts del dueño del token
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    List the posts of the authenticated user, drafts included.
+
+    - **status**: `draft` or `published` (optional; without it, both)
+    """
     # los posts del usuario autenticado, con el status que pida (o todos)
     repo = PostRepository(db)
     posts = await repo.get_all(
@@ -145,6 +156,7 @@ async def list_users(
     ),  # require_role("admin") responde 403 a cualquier otro rol
     db: AsyncSession = Depends(get_db),
 ):
+    """List all users, paginated. Admin only."""
     # lista paginada de usuarios
     repo = UserRepository(db)
     users = await repo.get_all(skip=pagination.skip, limit=pagination.limit)

@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
 
+    # CORS
+    # orígenes que pueden llamar a la API desde un navegador; en el .env va como lista
+    # JSON: ALLOWED_ORIGINS=["http://localhost:3000"]
+    allowed_origins: list[str] = ["http://localhost:3000"]
+
     # App
     # nombre que aparece en Swagger; debug activa el log de SQL
     app_name: str = "Blog Platform API"

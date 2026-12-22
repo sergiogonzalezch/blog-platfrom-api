@@ -43,7 +43,7 @@ from app.services.post_service import (
 )
 
 # todas las rutas de este archivo empiezan con /posts
-router = APIRouter(prefix="/posts", tags=["Posts"])
+router = APIRouter(prefix="/posts", tags=["posts"])
 
 # vida de cada tipo de cache, en segundos
 POST_CACHE_TTL = 300  # 5 minutos: un post cambia poco
@@ -98,6 +98,8 @@ def _tags_not_found(error: TagsNotFoundError) -> HTTPException:
 
 
 # GET /posts: público, con cache por combinación de parámetros
+# TODO: Implement cursor-based pagination for better performance with large datasets
+# TODO: Return the total count (PostRepository.count) so clients can build pagers
 @router.get("", response_model=list[PostListResponse])
 async def list_posts(
     pagination: PaginationParams = Depends(),  # ?skip y ?limit
@@ -106,6 +108,19 @@ async def list_posts(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),  # el cliente compartido
 ):
+    """
+    List published blog posts with optional filtering.
+
+    - **skip** / **limit**: Pagination (limit between 1 and 100, default 20)
+    - **category_id**: Filter by category (optional)
+    - **tag**: Filter by exact tag name (optional)
+    - **author_id**: Filter by author (optional)
+    - **search**: Case-insensitive search in title and content (optional)
+    - **order_by**: `newest` (default) or `oldest`
+
+    Drafts never appear here; authors see their own drafts in `GET /users/me/posts`.
+    Results are cached in Redis for 2 minutes per combination of parameters.
+    """
     # la key lleva TODOS los parámetros: cada combinación tiene su propio cache (el
     # status no, siempre es published)
     cache_key = (
@@ -153,6 +168,12 @@ async def get_post(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),  # el cliente compartido
 ):
+    """
+    Get the full detail of a post, including its content.
+
+    Public for published posts. A draft is only visible to its author or an admin
+    (send the token); anyone else gets 404, as if it did not exist.
+    """
     # una key por post: post:1:details, post:2:details...
     cache_key = post_detail_cache_key(post_id)
 
@@ -182,13 +203,47 @@ async def get_post(
 
 
 # POST /posts: solo admin o editor
-@router.post("", response_model=PostResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=PostResponse,
+    status_code=status.HTTP_201_CREATED,
+    # un ejemplo por código: FastAPI no puede adivinar los errores que lanza el código
+    responses={
+        201: {
+            "description": "Post created successfully",
+            "content": {
+                "application/json": {
+                    # el mismo formato que arma _build_post_response
+                    "example": {
+                        "id": 1,
+                        "title": "My First Post",
+                        "content": "Hello world, this is my first post.",
+                        "status": "published",
+                        "author_id": 2,
+                        "author_name": "editor",
+                        "category_id": 1,
+                        "category_name": "Technology",
+                        "tags": ["python", "fastapi"],
+                        "comment_count": 0,
+                        "created_at": "2026-01-15T10:30:00Z",
+                        "updated_at": "2026-01-15T10:30:00Z",
+                    }
+                }
+            },
+        },
+        400: {"description": "One or more tag_ids do not exist"},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Only admins and editors can create posts"},
+        422: {"description": "Validation error: check required fields"},
+    },
+)
 async def create_post(
     body: PostCreate,
     current_user: User = Depends(require_role("admin", "editor")),  # admin o editor
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ):
+    """Create a new blog post. Requires the admin or editor role."""
     # el service valida los tags, crea el post e invalida las listas
     service = PostService(db, redis)
     try:
@@ -208,6 +263,12 @@ async def update_post(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ):
+    """
+    Update a post. Only the fields sent are changed.
+
+    Only the author or an admin can edit it. Sending `tag_ids` replaces the whole
+    list of tags; `[]` removes them all.
+    """
     # 404 si no existe; 403 si no es tuyo y no eres admin
     post = get_or_404(await PostRepository(db).get_by_id(post_id), "Post not found")
     check_ownership(post.author_id, current_user, "post")
@@ -230,6 +291,7 @@ async def delete_post(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ):
+    """Delete a post and its comments. Only the author or an admin can delete it."""
     # las mismas reglas que en PUT
     post = get_or_404(await PostRepository(db).get_by_id(post_id), "Post not found")
     check_ownership(post.author_id, current_user, "post")

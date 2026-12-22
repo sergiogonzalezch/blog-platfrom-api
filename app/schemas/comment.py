@@ -7,8 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field
 # crear: solo el texto; el post viene en la URL
 class CommentCreate(BaseModel):
     content: str = Field(
-        min_length=1, max_length=2000
-    )  # ni vacío ni más de 2000 caracteres
+        min_length=1,
+        max_length=2000,  # ni vacío ni más de 2000 caracteres
+        description="The text of the comment",
+        examples=["Great post, thanks for sharing!"],
+    )
 
 
 # editar: las mismas reglas

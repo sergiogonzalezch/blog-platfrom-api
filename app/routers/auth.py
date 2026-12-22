@@ -16,10 +16,11 @@ from app.schemas.user import UserCreate, UserResponse
 from app.services.auth_service import AuthService
 
 # todas las rutas de este archivo empiezan con /auth
-router = APIRouter(prefix="/auth", tags=["Auth"])
+router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 # POST /auth/register: 201 con el usuario (sin el hash)
+# TODO: Add email verification on register
 @router.post(
     "/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED
 )
@@ -27,6 +28,12 @@ async def register(
     user_data: UserCreate,  # el body se valida con UserCreate
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    Register a new user with the `user` role.
+
+    Returns 409 if the email or username is already taken. Limited to 3 registrations
+    per hour per client.
+    """
     # el service hace las validaciones y el hash
     service = AuthService(db)
     user = await service.register(user_data)
@@ -40,6 +47,12 @@ async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    Log in and get an access token and a refresh token.
+
+    OAuth2 form (not JSON): **username** takes the email, plus **password**.
+    Limited to 5 attempts every 5 minutes per client.
+    """
     # OAuth2 llama username al campo; aquí lleva el email
     service = AuthService(db)
     tokens = await service.login(
@@ -57,6 +70,11 @@ async def refresh_token(
     body: RefreshRequest,  # {"refresh_token": "..."}
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    Exchange a refresh token for a new token pair.
+
+    The refresh token sent is revoked (rotation): each one works only once.
+    """
     # el service revoca el viejo y emite el nuevo
     service = AuthService(db)
     tokens = await service.refresh(body.refresh_token)
@@ -72,6 +90,11 @@ async def logout(
     ),  # sin access token válido, 401
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    Log out by revoking the given refresh token. Requires an access token.
+
+    The access token keeps working until it expires (30 minutes by default).
+    """
     # revoca el refresh y confirma
     service = AuthService(db)
     await service.logout(body.refresh_token)

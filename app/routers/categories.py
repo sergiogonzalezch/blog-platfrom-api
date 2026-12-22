@@ -12,12 +12,13 @@ from app.repositories.category_repository import CategoryRepository
 from app.schemas.category import CategoryCreate, CategoryResponse
 
 # todas las rutas de este archivo empiezan con /categories
-router = APIRouter(prefix="/categories", tags=["Categories"])
+router = APIRouter(prefix="/categories", tags=["categories"])
 
 
 # GET /categories: sigue público
 @router.get("", response_model=list[CategoryResponse])
 async def list_categories(db: AsyncSession = Depends(get_db)):
+    """List all categories."""
     # el repository recibe la sesión del request
     repo = CategoryRepository(db)
     categories = await repo.get_all()
@@ -32,6 +33,7 @@ async def create_category(
     current_user: User = Depends(require_role("admin")),  # editor y user reciben 403
     db: AsyncSession = Depends(get_db),
 ):
+    """Create a category. Admin only; 409 if the name exists."""
     # el repository recibe la sesión del request
     repo = CategoryRepository(db)
 

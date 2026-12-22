@@ -12,12 +12,13 @@ from app.repositories.tag_repository import TagRepository
 from app.schemas.tag import TagCreate, TagResponse
 
 # todas las rutas de este archivo empiezan con /tags
-router = APIRouter(prefix="/tags", tags=["Tags"])
+router = APIRouter(prefix="/tags", tags=["tags"])
 
 
 # GET /tags: sigue público
 @router.get("", response_model=list[TagResponse])
 async def list_tags(db: AsyncSession = Depends(get_db)):
+    """List all tags."""
     # el repository recibe la sesión del request
     repo = TagRepository(db)
     tags = await repo.get_all()
@@ -32,6 +33,7 @@ async def create_tag(
     current_user: User = Depends(require_role("admin", "editor")),  # user recibe 403
     db: AsyncSession = Depends(get_db),
 ):
+    """Create a tag. Requires the admin or editor role; 409 if the name exists."""
     # el repository recibe la sesión del request
     repo = TagRepository(db)
 

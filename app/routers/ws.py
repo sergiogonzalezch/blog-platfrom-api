@@ -16,7 +16,7 @@ from app.services.notification_service import notification_manager
 logger = logging.getLogger(__name__)
 
 # sin prefix: la ruta completa va en el decorador
-router = APIRouter(tags=["WebSocket"])
+router = APIRouter(tags=["websocket"])
 
 
 # devuelve el payload si el token es válido, None si no
@@ -118,6 +118,6 @@ async def websocket_post_notifications(
 # GET /ws/stats: una ruta HTTP normal dentro del router de WebSocket
 @router.get("/ws/stats")
 async def websocket_stats():
-    """Estadísticas de conexiones WebSocket activas."""
+    """Count the open WebSocket connections, in total and per post."""
     # el mismo resumen que el comando stats
     return notification_manager.get_all_stats()

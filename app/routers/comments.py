@@ -26,7 +26,7 @@ from app.services.notification_service import (
 )
 
 # recurso anidado: el post_id de la URL llega a cada endpoint
-router = APIRouter(prefix="/posts/{post_id}/comments", tags=["Comments"])
+router = APIRouter(prefix="/posts/{post_id}/comments", tags=["comments"])
 
 
 # convierte un Comment en el dict que espera CommentResponse
@@ -62,6 +62,8 @@ async def list_comments(
     pagination: PaginationParams = Depends(),  # ?skip y ?limit
     db: AsyncSession = Depends(get_db),  # la sesión del request
 ):
+    """List the comments of a post, paginated. Returns 404 if the post does not
+    exist."""
     # primero confirma que el post existe; sin post, 404
     get_or_404(await PostRepository(db).get_by_id(post_id), "Post not found")
 
@@ -89,6 +91,12 @@ async def create_comment(
     ),  # cualquier usuario autenticado y activo
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    Add a comment to a published post. Requires authentication.
+
+    Subscribers of `/ws/posts/{post_id}` get a `new_comment` message right away;
+    the email to the post author and the activity log run after the response.
+    """
     # el post tiene que existir (el repository ya trae su autor)
     post_repo = PostRepository(db)
     post = await post_repo.get_by_id(post_id)
@@ -161,6 +169,7 @@ async def update_comment(
     ),  # cualquier usuario autenticado entra; el dueño se revisa adentro
     db: AsyncSession = Depends(get_db),
 ):
+    """Edit a comment. Only its author or an admin can edit it."""
     # 404 si no existe o es de otro post; 403 si no es tuyo y no eres admin
     comment_repo = CommentRepository(db)
     comment = await _get_comment_of_post(comment_repo, post_id, comment_id)
@@ -181,6 +190,7 @@ async def delete_comment(
     ),  # cualquier usuario autenticado entra
     db: AsyncSession = Depends(get_db),
 ):
+    """Delete a comment. Only its author or an admin can delete it."""
     # las mismas reglas que en PUT
     comment_repo = CommentRepository(db)
     comment = await _get_comment_of_post(comment_repo, post_id, comment_id)

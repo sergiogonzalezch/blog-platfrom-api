@@ -13,11 +13,34 @@ class PostStatus(StrEnum):
 
 # crear un post: el author_id ya no viene en el body
 class PostCreate(BaseModel):
-    title: str = Field(min_length=3, max_length=200)  # título entre 3 y 200 caracteres
-    content: str = Field(min_length=10)  # contenido de al menos 10 caracteres
-    status: PostStatus = PostStatus.DRAFT  # si no lo manda, nace como borrador
-    category_id: int | None = None
-    tag_ids: list[int] = Field(default_factory=list)  # lista vacía por default
+    # la misma línea valida (422 si no cumple) y documenta en Swagger
+    title: str = Field(
+        min_length=3,
+        max_length=200,  # el mismo límite que la columna String(200)
+        description="The title of the blog post",
+        examples=["Introduction to FastAPI"],  # lo que Swagger precarga en Try it out
+    )
+    content: str = Field(
+        min_length=10,  # contenido de al menos 10 caracteres
+        description="The full content of the blog post in plain text or markdown",
+        examples=["FastAPI is a modern Python web framework..."],
+    )
+    status: PostStatus = Field(
+        default=PostStatus.DRAFT,  # si no lo manda, nace como borrador
+        description="Post status: draft (only the author and admins see it) or "
+        "published (visible to all)",
+        examples=["published"],
+    )
+    category_id: int | None = Field(
+        None,
+        description="ID of the category this post belongs to",
+        examples=[1],
+    )
+    tag_ids: list[int] = Field(
+        default_factory=list,  # una lista nueva por instancia, nunca compartida
+        description="List of tag IDs to associate with the post",
+        examples=[[1, 3]],
+    )
 
 
 # editar: todo opcional; solo cambia lo que el cliente manda
