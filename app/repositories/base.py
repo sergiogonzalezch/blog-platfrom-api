@@ -4,9 +4,11 @@ from typing import Any
 
 # select para las queries y la sesión async
 from sqlalchemy import inspect, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import Base
+from app.core.exceptions import ConflictError
 
 
 # el CRUD genérico; solo para modelos cuyas respuestas no necesitan relaciones
@@ -35,11 +37,24 @@ class BaseRepository[ModelType: Base]:
         return list(result.scalars().all())
 
     # guardar: agregar, confirmar y recargar (para tener el id y los defaults)
-    async def save(self, obj: ModelType) -> ModelType:
+    async def save(
+        self, obj: ModelType, conflict_detail: str = "Resource already exists"
+    ) -> ModelType:
         self.db.add(obj)
-        await self.db.commit()
+        await self.commit_or_conflict(conflict_detail)
         await self.db.refresh(obj)
         return obj
+
+    # el UNIQUE lo revisa PostgreSQL en el commit: los routers ya buscan duplicados
+    # antes, pero dos requests simultáneos pueden pasar los dos esa revisión
+    async def commit_or_conflict(self, conflict_detail: str) -> None:
+        try:
+            await self.db.commit()
+        except IntegrityError:
+            # sin el rollback la sesión queda inservible para el resto del request
+            await self.db.rollback()
+            # el handler lo responde como 409; from None: el SQL no viaja en la cadena
+            raise ConflictError(conflict_detail) from None
 
     # borrar y confirmar
     async def delete(self, obj: ModelType) -> None:

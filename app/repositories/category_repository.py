@@ -23,5 +23,7 @@ class CategoryRepository(BaseRepository[Category]):
     # crea la fila; el slug se calcula del nombre y save() hace add + commit + refresh
     async def create(self, name: str, description: str | None = None) -> Category:
         return await self.save(
-            Category(name=name, slug=slugify(name), description=description)
+            Category(name=name, slug=slugify(name), description=description),
+            # el nombre o su slug ("Web Dev" y "web-dev" comparten slug)
+            conflict_detail=f"Category '{name}' already exists",
         )

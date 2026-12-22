@@ -39,7 +39,8 @@ class UserRepository(BaseRepository[User]):
                 username=username,
                 hashed_password=hashed_password,
                 role=role,
-            )
+            ),
+            conflict_detail="Email or username already registered",
         )
 
     # actualiza solo los campos que llegaron con valor
@@ -48,7 +49,7 @@ class UserRepository(BaseRepository[User]):
         for key, value in kwargs.items():
             if value is not None:
                 setattr(user, key, value)
-        # guarda y recarga
-        await self.db.commit()
+        # guarda y recarga; un email o username que otro tomó a la vez: 409
+        await self.commit_or_conflict("Email or username already taken")
         await self.db.refresh(user)
         return user

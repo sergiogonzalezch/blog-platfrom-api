@@ -14,4 +14,7 @@ def slugify(text: str) -> str:
 # "Introducción a FastAPI" -> "introducci-n-a-fastapi-3f9a1c"
 def unique_slug(text: str) -> str:
     # el sufijo aleatorio evita el choque cuando dos posts tienen el mismo título
-    return f"{slugify(text)}-{secrets.token_hex(3)}"
+    # la columna es String(200) y el sufijo ocupa 7 ("-" + 6 hex): un título de 200
+    # caracteres daría un slug de 207 y el INSERT fallaría con un 500
+    base = slugify(text)[:193].rstrip("-")
+    return f"{base}-{secrets.token_hex(3)}"

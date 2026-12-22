@@ -31,4 +31,8 @@ class TagRepository(BaseRepository[Tag]):
 
     # crea la fila con su slug
     async def create(self, name: str) -> Tag:
-        return await self.save(Tag(name=name, slug=slugify(name)))
+        return await self.save(
+            Tag(name=name, slug=slugify(name)),
+            # el nombre o su slug ("Fast API" y "fast-api" comparten slug)
+            conflict_detail=f"Tag '{name}' already exists",
+        )

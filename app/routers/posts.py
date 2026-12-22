@@ -37,6 +37,7 @@ from app.schemas.post import (
     PostUpdate,
 )
 from app.services.post_service import (
+    CategoryNotFoundError,
     PostService,
     TagsNotFoundError,
     post_detail_cache_key,
@@ -92,14 +93,15 @@ def _can_see_draft(post: Post, user: User | None) -> bool:
     return post.author_id == user.id or user.role == "admin"
 
 
-# el error de negocio del service, traducido a HTTP
-def _tags_not_found(error: TagsNotFoundError) -> HTTPException:
+# los errores de negocio del service, traducidos a HTTP: 400 y no 404, porque lo que
+# falta no es el recurso de la URL sino algo a lo que apunta el body
+def _reference_not_found(
+    error: TagsNotFoundError | CategoryNotFoundError,
+) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
 
 
 # GET /posts: público, con cache por combinación de parámetros
-# TODO: Implement cursor-based pagination for better performance with large datasets
-# TODO: Return the total count (PostRepository.count) so clients can build pagers
 @router.get("", response_model=list[PostListResponse])
 async def list_posts(
     pagination: PaginationParams = Depends(),  # ?skip y ?limit
@@ -231,7 +233,7 @@ async def get_post(
                 }
             },
         },
-        400: {"description": "One or more tag_ids do not exist"},
+        400: {"description": "category_id or one of the tag_ids does not exist"},
         401: {"description": "Not authenticated"},
         403: {"description": "Only admins and editors can create posts"},
         422: {"description": "Validation error: check required fields"},
@@ -248,8 +250,8 @@ async def create_post(
     service = PostService(db, redis)
     try:
         post = await service.create_post(body, current_user.id)
-    except TagsNotFoundError as error:
-        raise _tags_not_found(error) from error
+    except (TagsNotFoundError, CategoryNotFoundError) as error:
+        raise _reference_not_found(error) from error
     # el router solo traduce el resultado a la respuesta HTTP
     return _build_post_response(post)
 
@@ -277,8 +279,8 @@ async def update_post(
     service = PostService(db, redis)
     try:
         updated = await service.update_post(post, body)
-    except TagsNotFoundError as error:
-        raise _tags_not_found(error) from error
+    except (TagsNotFoundError, CategoryNotFoundError) as error:
+        raise _reference_not_found(error) from error
 
     return _build_post_response(updated)
 

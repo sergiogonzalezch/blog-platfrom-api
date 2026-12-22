@@ -20,7 +20,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 # POST /auth/register: 201 con el usuario (sin el hash)
-# TODO: Add email verification on register
 @router.post(
     "/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED
 )

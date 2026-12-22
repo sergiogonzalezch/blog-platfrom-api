@@ -22,6 +22,7 @@ class PostCreate(BaseModel):
     )
     content: str = Field(
         min_length=10,  # contenido de al menos 10 caracteres
+        max_length=50_000,  # ~10,000 palabras: nadie manda 10 MB por accidente
         description="The full content of the blog post in plain text or markdown",
         examples=["FastAPI is a modern Python web framework..."],
     )
@@ -33,6 +34,7 @@ class PostCreate(BaseModel):
     )
     category_id: int | None = Field(
         None,
+        gt=0,  # un id cero o negativo nunca existe: 422 sin ir a la base
         description="ID of the category this post belongs to",
         examples=[1],
     )
@@ -48,9 +50,9 @@ class PostUpdate(BaseModel):
     title: str | None = Field(
         None, min_length=3, max_length=200
     )  # mismas reglas que al crear, pero opcionales
-    content: str | None = Field(None, min_length=10)
+    content: str | None = Field(None, min_length=10, max_length=50_000)
     status: PostStatus | None = None
-    category_id: int | None = None
+    category_id: int | None = Field(None, gt=0)
     tag_ids: list[int] | None = None  # None: no tocar los tags; [] los quitaría todos
 
 

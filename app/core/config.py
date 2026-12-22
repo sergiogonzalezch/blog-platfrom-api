@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # JSON: ALLOWED_ORIGINS=["http://localhost:3000"]
     allowed_origins: list[str] = ["http://localhost:3000"]
 
+    # Rate limiting
+    # requests por minuto por IP en los endpoints sin un límite propio
+    rate_limit_default: int = 60
+
     # App
     # nombre que aparece en Swagger; debug activa el log de SQL
     app_name: str = "Blog Platform API"

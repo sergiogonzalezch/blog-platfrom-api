@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cache import cache_delete, cache_delete_pattern
 from app.models.post import Post
 from app.models.tag import Tag
+from app.repositories.category_repository import CategoryRepository
 from app.repositories.post_repository import PostRepository
 from app.repositories.tag_repository import TagRepository
 from app.schemas.post import PostCreate, PostUpdate
@@ -27,6 +28,13 @@ class TagsNotFoundError(Exception):
         super().__init__(f"Tags not found: {missing}")
 
 
+# lo mismo para la categoría: sin esta revisión, la FK falla en el INSERT y sale un 500
+class CategoryNotFoundError(Exception):
+    def __init__(self, category_id: int):
+        self.category_id = category_id
+        super().__init__(f"Category with id {category_id} not found")
+
+
 # la lógica de escritura de posts: tags, creación, edición, borrado y cache
 class PostService:
     # guarda la sesión, Redis y los repositories que usa
@@ -34,6 +42,7 @@ class PostService:
         self.redis = redis
         self.post_repo = PostRepository(db)
         self.tag_repo = TagRepository(db)
+        self.category_repo = CategoryRepository(db)
 
     # carga los tags pedidos; si falta alguno, TagsNotFoundError con los ids que no
     # existen
@@ -44,6 +53,13 @@ class PostService:
             raise TagsNotFoundError([tid for tid in tag_ids if tid not in found_ids])
         return tags
 
+    # la categoría tiene que existir; None es válido (post sin categoría)
+    async def _check_category(self, category_id: int | None) -> None:
+        if category_id is not None and not await self.category_repo.get_by_id(
+            category_id
+        ):
+            raise CategoryNotFoundError(category_id)
+
     # un post nuevo cambia todas las listas; uno editado o borrado, también su detalle
     async def _invalidate_cache(self, post_id: int | None = None) -> None:
         if post_id is not None:
@@ -52,6 +68,7 @@ class PostService:
 
     # crea un post; el autor llega del token, nunca del body
     async def create_post(self, data: PostCreate, author_id: int) -> Post:
+        await self._check_category(data.category_id)
         tags = await self._resolve_tags(data.tag_ids) if data.tag_ids else []
         post = await self.post_repo.create(
             title=data.title,
@@ -67,6 +84,7 @@ class PostService:
     # edición parcial: solo cambia lo que el cliente mandó
     async def update_post(self, post: Post, data: PostUpdate) -> Post:
         update_data = data.model_dump(exclude_unset=True)
+        await self._check_category(update_data.get("category_id"))
 
         # tags: None significa "no tocarlos"; [] los quita todos
         tag_ids = update_data.get("tag_ids")

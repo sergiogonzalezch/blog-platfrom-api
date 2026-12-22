@@ -31,7 +31,10 @@ Built as part of the Backend Python Developer Bootcamp (Phase 2 Project).
 - **Categories & Tags:** Taxonomy system for organizing content
 - **Caching:** Redis cache-aside for post detail, post lists, and user profiles,
   with automatic invalidation on every write
-- **Rate limiting:** Per-client limits in Redis (stricter on login and register)
+- **Rate limiting:** Per-client limits in Redis (stricter on login, register and
+  refresh)
+- **Consistent errors:** Every error returns the same JSON shape; validation
+  errors list every failing field
 - **Real-time:** WebSocket endpoint that notifies new comments on a post
 - **Background Tasks:** Simulated email to the post author and activity logging
 - **Health check:** `/health` reports PostgreSQL and Redis (200 or 503)
@@ -202,6 +205,50 @@ WebSocket test page at `http://localhost:8000/static/ws_test.html`.
 
 For detailed request/response schemas, visit `/docs` when the server is running.
 
+## Error Responses
+
+Every error has the same shape, so a client can read all of them with one code path:
+
+```json
+{"detail": "Post not found", "status_code": 404}
+```
+
+Validation errors (422) add one entry per failing field:
+
+```json
+{
+  "detail": "Validation error",
+  "status_code": 422,
+  "errors": [
+    {"field": "body → title", "message": "String should have at least 3 characters", "type": "string_too_short"}
+  ]
+}
+```
+
+| Status | When |
+|--------|------|
+| 400 | The body points to a category or tag that does not exist |
+| 401 | Missing, invalid or expired token |
+| 403 | Your role or ownership does not allow the action |
+| 404 | The resource in the URL does not exist (drafts of others included) |
+| 409 | Email, username, category or tag already exists |
+| 422 | The body or query parameters fail validation |
+| 429 | Rate limit exceeded (see `Retry-After`) |
+| 500 | Unexpected error; the response never includes internal details |
+
+## Rate Limits
+
+Fixed windows per client IP, stored in Redis. If Redis is down, requests are allowed.
+
+| Endpoint | Limit |
+|----------|-------|
+| `POST /auth/register` | 3 per hour |
+| `POST /auth/token` | 5 every 5 minutes |
+| `POST /auth/refresh` | 10 per minute |
+| Everything else | `RATE_LIMIT_DEFAULT` per minute (60) |
+
+`/health`, `/docs`, `/redoc`, `/openapi.json` and `/static` are not limited.
+
 ## Environment Variables
 
 Copy `.env.example` to `.env` and configure:
@@ -215,6 +262,7 @@ Copy `.env.example` to `.env` and configure:
 | `REFRESH_TOKEN_EXPIRE_DAYS` | Refresh token lifetime | `7` |
 | `REDIS_URL` | Redis connection string | `redis://localhost:6379/0` |
 | `ALLOWED_ORIGINS` | Allowed CORS origins, as a JSON list | `["http://localhost:3000"]` |
+| `RATE_LIMIT_DEFAULT` | Requests per minute per IP for general endpoints | `60` |
 | `APP_NAME` | Title shown in Swagger | `Blog Platform API` |
 | `DEBUG` | Log every SQL query | `true` |
 
@@ -224,7 +272,7 @@ Copy `.env.example` to `.env` and configure:
 blog-platform-api/
 ├── app/
 │   ├── main.py                 # FastAPI app, OpenAPI metadata, middleware, lifespan
-│   ├── core/                   # config, database, redis, cache, security, slugs
+│   ├── core/                   # config, database, redis, cache, security, slugs, exceptions
 │   ├── models/                 # user, post, comment, tag, category, refresh_token
 │   ├── schemas/                # Pydantic request/response models
 │   ├── repositories/           # base + *_repository.py: database queries
@@ -240,7 +288,8 @@ blog-platform-api/
 │   └── seed.py                 # sample users, categories and tags
 ├── tests/
 │   ├── conftest.py             # test database, Redis db 1, AsyncClient
-│   └── test_posts.py
+│   ├── test_posts.py
+│   └── test_edge_cases.py      # validation, missing references, error shape
 ├── .env.example
 ├── .gitignore
 ├── .pre-commit-config.yaml     # ruff-check, ruff-format, mypy
@@ -277,6 +326,13 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy app
 ```
+
+## Future Improvements
+
+- Cursor-based pagination for better performance with large datasets
+- Total count in list responses so clients can build pagers
+- Email verification on register
+- Real email delivery (today the notification is simulated and logged)
 
 ## License
 

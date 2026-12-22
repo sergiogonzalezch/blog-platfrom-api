@@ -10,15 +10,28 @@ from contextlib import asynccontextmanager
 
 # la app, el middleware de CORS y text() para escribir SQL crudo
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 # StaticFiles sirve la carpeta app/static (el cliente HTML de prueba)
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+# la HTTPException de Starlette: cubre también los 404/405 de rutas que no existen
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
 # settings, el engine de PostgreSQL y las funciones del cliente Redis
 from app.core.config import settings
 from app.core.database import engine
+
+# los handlers que dan la misma forma JSON a todos los errores
+from app.core.exceptions import (
+    ConflictError,
+    conflict_exception_handler,
+    generic_exception_handler,
+    http_exception_handler,
+    validation_exception_handler,
+)
 from app.core.redis import close_redis, init_redis
 
 # el middleware de rate limiting (usa Redis) y el de timing
@@ -31,6 +44,9 @@ from app.routers import auth, categories, comments, health, posts, tags, users, 
 # muestra los logger.info de tus módulos (sin esto, solo se ven los logs de uvicorn)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
 
+# el logger de este módulo: reemplaza los print del arranque y el apagado
+logger = logging.getLogger(__name__)
+
 
 # todo lo que va antes del yield corre al arrancar; lo de después, al apagar
 @asynccontextmanager
@@ -40,11 +56,11 @@ async def lifespan(app: FastAPI):
     # prueba PostgreSQL con un SELECT 1: si falla, la app no arranca
     async with engine.begin() as conn:
         await conn.execute(text("SELECT 1"))
-    print("✓ PostgreSQL connected")
+    logger.info("✓ PostgreSQL connected")
 
     # inicializa el cliente global de Redis (hace PING por dentro)
     await init_redis()
-    print("✓ Redis connected")
+    logger.info("✓ Redis connected")
 
     # aquí la app atiende requests hasta que la detienes
     yield
@@ -52,10 +68,10 @@ async def lifespan(app: FastAPI):
     # Apagado
     # cierra Redis y luego devuelve todas las conexiones del pool
     await close_redis()
-    print("✓ Redis disconnected")
+    logger.info("✓ Redis disconnected")
 
     await engine.dispose()
-    print("✓ PostgreSQL disconnected")
+    logger.info("✓ PostgreSQL disconnected")
 
 
 # la descripción que Swagger pinta arriba de los endpoints (acepta markdown)
@@ -143,9 +159,17 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # solo los métodos y headers que la API usa de verdad
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+# cada tipo de excepción con su handler; FastAPI elige el más específico, así que una
+# HTTPException nunca cae en el genérico
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(ConflictError, conflict_exception_handler)
+app.add_exception_handler(Exception, generic_exception_handler)
 
 # registra el middleware: corre en cada request HTTP
 app.add_middleware(RateLimitMiddleware)

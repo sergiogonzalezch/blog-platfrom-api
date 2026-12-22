@@ -22,7 +22,7 @@ class UserCreate(BaseModel):
     )
     username: str = Field(
         min_length=3,
-        max_length=100,
+        max_length=50,  # el mismo límite que la columna String(50): con más, un 500
         description="Public name shown as the author of posts and comments",
         examples=["janedoe"],
     )
@@ -38,7 +38,7 @@ class UserCreate(BaseModel):
 # edición de perfil: todo opcional
 class UserUpdate(BaseModel):
     username: str | None = Field(
-        None, min_length=3, max_length=100
+        None, min_length=3, max_length=50
     )  # None significa "no lo cambies"
     email: str | None = Field(None, min_length=5, max_length=255)
 

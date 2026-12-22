@@ -1,9 +1,12 @@
 # Virtual environment
 venv/
 .venv/
+env/
 
-# Environment variables
+# Environment variables (el .env.example sí va al repo)
 .env
+.env.local
+.env.production
 
 # Python
 __pycache__/
@@ -35,6 +38,15 @@ build/
 .ruff_cache/
 htmlcov/
 .coverage
+coverage.xml
+
+# Logs
+*.log
+logs/
+
+# Uploads
+uploads/
+media/
 
 # Local databases
 *.db

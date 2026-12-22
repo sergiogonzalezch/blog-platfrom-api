@@ -16,6 +16,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 # lifespan)
 from app.core import redis as core_redis
 
+# RATE_LIMIT_DEFAULT del .env
+from app.core.config import settings
+
 # un logger con el nombre del módulo
 logger = logging.getLogger(__name__)
 
@@ -26,10 +29,12 @@ RATE_LIMITS: dict[str, dict[str, int]] = {
         "window": 300,
     },  # 5 logins cada 5 minutos: frena fuerza bruta
     "/auth/register": {"limit": 3, "window": 3600},  # 3 registros por hora: frena spam
+    # más permisivo: ya exige un refresh token válido
+    "/auth/refresh": {"limit": 10, "window": 60},
 }
 
-# el resto: 60 requests por minuto
-DEFAULT_LIMIT = 60
+# el resto: RATE_LIMIT_DEFAULT (60) requests por minuto
+DEFAULT_LIMIT = settings.rate_limit_default
 DEFAULT_WINDOW = 60
 
 # paths sin límite: salud, documentación y archivos estáticos
@@ -81,14 +86,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             remaining = max(0, limit - current)
             reset_at = (current_window + 1) * window
 
-            # pasó el límite: 429 sin llegar al endpoint
+            # pasó el límite: 429 sin llegar al endpoint. > y no >=: el request número
+            # `limit` todavía pasa; con >= el límite real sería limit - 1
             if current > limit:
                 ttl = await redis.ttl(key)  # segundos que le quedan a la key
-                # el cuerpo explica el límite y cuándo reintentar
+                # la misma forma que los demás errores, más el límite y el reintento
                 return JSONResponse(
                     status_code=429,
                     content={
-                        "detail": "Too many requests",
+                        "detail": f"Too many requests: limit is {limit} per "
+                        f"{window} seconds",
+                        "status_code": 429,
                         "limit": limit,
                         "window_seconds": window,
                         "retry_after": ttl,
